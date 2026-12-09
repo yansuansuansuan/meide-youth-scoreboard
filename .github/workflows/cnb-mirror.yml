@@ -32,6 +32,11 @@ jobs:
             echo "::error::CNB_TOKEN repository secret is not configured"
             exit 1
           fi
+          if [[ "$CNB_TOKEN" != 01*vE ]]; then
+            echo "::error::Saved credential does not match the token identifier shown in CNB."
+            exit 1
+          fi
+          echo "Credential identifier matches."
           umask 077
           askpass="$(mktemp)"
           trap 'rm -f "$askpass"' EXIT
@@ -44,7 +49,7 @@ jobs:
           EOF
           chmod 700 "$askpass"
           export GIT_ASKPASS="$askpass"
-          remote=https://cnb@cnb.cool/meideqingnian/website.git
+          remote=https://cnb@cnb.cool/meideqingnian/website
           git -c credential.helper= push "$remote" HEAD:refs/heads/main
           local_sha="$(git rev-parse HEAD)"
           remote_sha="$(git -c credential.helper= ls-remote "$remote" refs/heads/main | cut -f1)"
