@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>美德少年 · 志愿者积分录入</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">🌻 美德少年 · 积分录入</div>
+  <div class="userbox" id="userbox" hidden>
+    <span id="userName"></span><span class="role" id="userRole"></span>
+    <button id="btnLogout" class="ghost-btn small">退出</button>
+  </div>
+</header>
+
+<!-- 服务不可用提示（资源点耗尽 / 环境停机时显示） -->
+<div id="svcBanner" class="svc-banner" hidden>
+  <b>积分服务暂时无法连接</b>
+  <span id="svcBannerMsg">云端本月免费额度已用完，正在等待额度重置。您仍可查看本页说明，暂时无法登录录入。</span>
+</div>
+
+<!-- 登录 -->
+<main id="screen-login" class="screen" hidden>
+  <h2>志愿者登录</h2>
+  <p class="tip">账号由管理员统一创建；登录后即可录入积分。</p>
+  <label>用户名<input id="loginName" autocomplete="username" placeholder="管理员分配的用户名"></label>
+  <label>密码<input id="loginPwd" type="password" autocomplete="current-password" placeholder="密码"></label>
+  <button id="btnLogin" class="primary-btn">登录</button>
+  <p id="loginMsg" class="save-msg bad"></p>
+</main>
+
+<!-- 待激活 -->
+<main id="screen-pending" class="screen" hidden>
+  <h2>已登录，等待管理员激活</h2>
+  <p class="tip">管理员确认您的身份后即可录入积分。</p>
+  <button id="btnRefreshPending" class="primary-btn">我已被激活，刷新</button>
+</main>
+
+<!-- 录入主界面 -->
+<main id="screen-main" class="screen" hidden>
+  <section class="card">
+    <h3>① 当前活动</h3>
+    <div class="row">
+      <select id="activitySelect"></select>
+      <button id="btnNewActivity" class="ghost-btn" hidden>新建活动</button>
+    </div>
+    <div id="newActivityBox" hidden>
+      <input id="naName" placeholder="活动名称，如：春季拔草活动">
+      <input id="naDate" type="date">
+      <input id="naLoc" placeholder="地点（选填）">
+      <button id="btnCreateActivity" class="primary-btn">创建活动</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h3>② 选择儿童</h3>
+    <input id="childSearch" placeholder="输入姓名，自动联想已有名单" autocomplete="off">
+    <ul id="suggest" class="suggest"></ul>
+    <div id="childCard" class="child-card" hidden>
+      <div class="child-line"><b id="ccName"></b><span id="ccTotal" class="total"></span></div>
+      <div class="child-line small" id="ccId"></div>
+      <button id="btnNotThis" class="ghost-btn small">换一个</button>
+    </div>
+    <div class="newchild" id="newChildBox" hidden>
+      <p class="tip">名单中没有「<span id="ncKeyword"></span>」，可新增儿童档案：</p>
+      <input id="ncName" placeholder="儿童姓名">
+      <label class="check"><input type="checkbox" id="ncTest"> 测试数据（与正式名单隔离，不进公开接口）</label>
+      <button id="btnAddChild" class="primary-btn">新增儿童</button>
+    </div>
+  </section>
+
+  <section class="card" id="pointCard" hidden>
+    <h3>③ 加 / 扣积分</h3>
+    <div class="quick">
+      <button class="qbtn" data-d="0.5">+0.5</button>
+      <button class="qbtn" data-d="1">+1</button>
+      <button class="qbtn" data-d="2">+2</button>
+      <button class="qbtn" data-d="5">+5</button>
+      <button class="qbtn minus" data-d="-1">−1</button>
+      <button class="qbtn minus" data-d="-2">−2</button>
+    </div>
+    <div class="row custom">
+      <input id="customDelta" inputmode="decimal" placeholder="自定义积分，如 3.5 或 -2.25">
+      <button id="btnUseCustom" class="ghost-btn">填入</button>
+    </div>
+    <div class="row delta-show" hidden id="deltaRow">
+      本次积分变化：<b id="deltaVal"></b>
+      <button id="btnClearDelta" class="ghost-btn small">清除</button>
+    </div>
+    <input id="noteInput" placeholder="事由（选填）">
+    <button id="btnSave" class="primary-btn save">保存积分到云端</button>
+    <p id="saveMsg" class="save-msg"></p>
+    <div id="historyList" class="history"></div>
+  </section>
+
+  <!-- 管理员 -->
+  <section class="card" id="adminCard" hidden>
+    <h3>⚙ 管理员 · 志愿者审核</h3>
+    <div id="pendingUsers">加载中…</div>
+  </section>
+
+  <footer class="foot">数据实时保存于腾讯云 CloudBase · 积分榜经对外只读接口供老站与外部核对</footer>
+</main>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

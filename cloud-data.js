@@ -3,11 +3,10 @@
 // 定时同步的 CloudBase 公开副本。旧 Supabase 数据仅保留历史备份，不参与展示。
 (function () {
   "use strict";
-  const API = "https://meidejifenbang-d4gk1txdi4a1d2342.service.tcloudbase.com/public-api";
+  const API = "https://meidewangzhan-d9gwzs9s17998d080-1524367078.ap-shanghai.app.tcloudbase.com/public-api";
   const MIRROR = "data/cloudbase-public.json";
-  // Temporary safety switch: PG trial is isolated after running out of free points.
-  // Do not probe PG from visitors until an economical live backend is deployed.
-  const CLOUD_READS_PAUSED = true;
+  // 新标准版环境已恢复实时只读接口；同站镜像继续作为网络异常时的兜底。
+  const CLOUD_READS_PAUSED = false;
   let cachedMirror = null;
   let mirrorCachedAt = 0;
   let lastLive = null;

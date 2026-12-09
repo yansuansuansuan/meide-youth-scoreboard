@@ -1,0 +1,13 @@
+{
+  "name": "meide-public-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Read-only public score API for the Meide youth scoreboard",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

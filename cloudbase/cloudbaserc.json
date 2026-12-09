@@ -1,0 +1,15 @@
+{
+  "$schema": "https://static.cloudbase.net/cli/cloudbaserc.schema.json",
+  "envId": "meidewangzhan-d9gwzs9s17998d080",
+  "region": "ap-shanghai",
+  "functionRoot": "functions",
+  "functions": [
+    {
+      "name": "public-api",
+      "timeout": 15,
+      "memorySize": 256,
+      "runtime": "Nodejs20.19",
+      "handler": "index.main"
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+# Local build artifacts and credentials
+cloudbase/.site-build/
+cloudbase/cloudbaserc.local.json
+.env
+.env.*
+!.env.example
+
+# Python / Office / OS noise
+__pycache__/
+*.pyc
+Thumbs.db
+Desktop.ini

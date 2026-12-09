@@ -8,7 +8,7 @@ import pathlib
 import urllib.parse
 import urllib.request
 
-BASE = "https://meidejifenbang-d4gk1txdi4a1d2342.service.tcloudbase.com/public-api"
+BASE = "https://meidewangzhan-d9gwzs9s17998d080-1524367078.ap-shanghai.app.tcloudbase.com/public-api"
 OUTPUT = pathlib.Path("data/cloudbase-public.json")
 
 def request(path):

@@ -1,0 +1,115 @@
+name: Deploy CloudBase
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "index.html"
+      - "app.js"
+      - "styles.css"
+      - "responsive-media.css"
+      - "home-card-fix.css"
+      - "total-head-fix.js"
+      - "cloud-data.js"
+      - "admin-live.html"
+      - "admin-live.js"
+      - "admin.html"
+      - "admin.js"
+      - "admin.css"
+      - "supabase-config.js"
+      - "scoreboard-preview.html"
+      - "assets/**"
+      - "data/**"
+      - "cloudbase/**"
+      - ".github/workflows/deploy-cloudbase.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudbase-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_REGION: ap-shanghai
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      CLOUDBASE_PUBLISHABLE_KEY: ${{ secrets.CLOUDBASE_PUBLISHABLE_KEY }}
+      TCB_COMMAND: npx --no-install tcb
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Install pinned CloudBase CLI
+        run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+
+      - name: Authenticate with environment-scoped key
+        run: |
+          set -euo pipefail
+          test -n "$TCB_API_KEY"
+          test -n "$CLOUDBASE_PUBLISHABLE_KEY"
+          npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+
+      - name: Generate ignored runtime config
+        run: python cloudbase/prepare_cloudbaserc.py
+
+      - name: Apply versioned database migrations
+        run: python cloudbase/run_migrations.py
+
+      - name: Build public site and admin bundle
+        run: python cloudbase/prepare_site.py
+
+      - name: Deploy public API function
+        working-directory: cloudbase
+        run: |
+          set -euo pipefail
+          npx --no-install tcb --config-file cloudbaserc.local.json fn deploy public-api --httpFn --force --install-dependency false
+
+      - name: Ensure public API gateway route
+        run: |
+          set -euo pipefail
+          domain="${TCB_ENV_ID}-1524367078.${TCB_REGION}.app.tcloudbase.com"
+          npx --no-install tcb gateway route add -e "$TCB_ENV_ID" -d "$domain" --path /public-api --target 'function:public-api:$DEFAULT' --path-transmission || npx --no-install tcb gateway route list -e "$TCB_ENV_ID" -d "$domain"
+
+      - name: Publish static site and admin console
+        run: npx --no-install tcb hosting deploy cloudbase/.site-build . --entry index.html,admin/index.html
+
+      - name: Verify live site and API
+        run: |
+          set -euo pipefail
+          site="https://${TCB_ENV_ID}-1524367078.tcloudbaseapp.com"
+          api="https://${domain}/public-api"
+          curl --fail --silent --show-error --retry 5 --retry-delay 5 "$site/" -o /tmp/meide-home.html
+          curl --fail --silent --show-error --retry 5 --retry-delay 5 "$site/admin/" -o /tmp/meide-admin.html
+          curl --fail --silent --show-error --retry 5 --retry-delay 5 "$api" -o /tmp/meide-api.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          assert "美德少年" in Path("/tmp/meide-home.html").read_text(encoding="utf-8")
+          assert "志愿者积分录入" in Path("/tmp/meide-admin.html").read_text(encoding="utf-8")
+          payload = json.loads(Path("/tmp/meide-api.json").read_text(encoding="utf-8"))
+          totals = payload["totals"]
+          assert int(totals["children"]) >= 27, totals
+          assert int(totals["activities"]) >= 2, totals
+          assert int(totals["records"]) >= 27, totals
+          print("Live verification passed:", totals)
+          PY
+
+      - name: Remove runtime credentials
+        if: always()
+        run: rm -f cloudbase/cloudbaserc.local.json
