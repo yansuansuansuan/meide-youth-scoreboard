@@ -1,10 +1,8 @@
-name: CNB mirror (manual verification)
+name: CNB mirror
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths:
-      - '.github/workflows/cnb-mirror.yml'
 permissions:
   contents: read
 concurrency:
@@ -28,14 +26,6 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$CNB_TOKEN"
-          python3 - <<'PY'
-          import json, os, urllib.request
-          req=urllib.request.Request('https://api.cnb.cool/meideqingnian/-/repos?page=1&page_size=100',headers={'Authorization':'Bearer '+os.environ['CNB_TOKEN'],'Accept':'application/json'})
-          with urllib.request.urlopen(req,timeout=15) as r:
-              for item in json.load(r):
-                  if 'meideqingnian/website' in json.dumps(item).lower():
-                      print('Target repository fields:', {k:item[k] for k in ('access','role','slug','slug_path','default_branch','type','visibility','is_empty','repo_type') if k in item})
-          PY
           encoded="$(printf 'cnb:%s' "$CNB_TOKEN" | base64 -w0)"
           echo "::add-mask::$encoded"
           export GIT_CONFIG_COUNT=1
