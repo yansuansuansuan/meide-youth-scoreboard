@@ -34,23 +34,25 @@ jobs:
           fi
           python3 - <<'PY'
           import json, os, urllib.request, urllib.error
-          for path in ('/meideqingnian/website', '/meideqingnian/-/repos?page=1&page_size=100', '/user/repos?search=website&role=Developer&page_size=100'):
-              req = urllib.request.Request('https://api.cnb.cool'+path, headers={'Authorization':'Bearer '+os.environ['CNB_TOKEN'],'Accept':'application/json'})
+          for path in ('/user','/user/groups?page=1&page_size=100','/meideqingnian/website','/meideqingnian/-/repos?page=1&page_size=100','/user/repos?search=website&role=Developer&page_size=100'):
+              req=urllib.request.Request('https://api.cnb.cool'+path,headers={'Authorization':'Bearer '+os.environ['CNB_TOKEN'],'Accept':'application/json'})
               try:
-                  with urllib.request.urlopen(req, timeout=15) as res:
+                  with urllib.request.urlopen(req,timeout=15) as res:
                       obj=json.load(res)
                       print(path, res.status)
-                      if isinstance(obj,dict):
-                          print({k:obj[k] for k in ('access','slug','slug_path','default_branch','visibility','type','is_empty') if k in obj})
-                          for k in ('data','repos','items','list'):
-                              if isinstance(obj.get(k),list):
-                                  print([{f:x[f] for f in ('slug','slug_path','access','name') if f in x} for x in obj[k] if isinstance(x,dict) and 'meideqingnian' in str(x.get('slug_path', x.get('slug','')))])
-                      elif isinstance(obj,list):
-                          print([{f:x[f] for f in ('slug','slug_path','access','name') if f in x} for x in obj if isinstance(x,dict) and 'meideqingnian' in str(x.get('slug_path',x.get('slug','')))])
+                      if path=='/user':
+                          print('Account matches creator profile:', obj.get('username')=='cnb.d44zPecQhIA')
+                      else:
+                          print('Target org present:', 'meideqingnian' in json.dumps(obj).lower(), 'Target repository present:', 'meideqingnian/website' in json.dumps(obj).lower())
+                          print('Response structure:',list(obj.keys()) if isinstance(obj,dict) else 'list length '+str(len(obj)) if isinstance(obj,list) else type(obj).__name__)
               except urllib.error.HTTPError as e:
-                  print(path, e.code)
+                  print(path,e.code)
+                  try:
+                      data=json.loads(e.read())
+                      print('Error code:',data.get('code','unknown'))
+                  except Exception: pass
               except Exception as e:
-                  print(path, type(e).__name__)
+                  print(path,type(e).__name__)
           PY
           umask 077
           askpass="$(mktemp)"
