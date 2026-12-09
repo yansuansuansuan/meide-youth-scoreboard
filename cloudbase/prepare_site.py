@@ -2,6 +2,7 @@
 """Build the public static-site bundle without changing the source tree."""
 from __future__ import annotations
 
+import os
 import pathlib
 import shutil
 import sys
@@ -29,6 +30,10 @@ DIRS = ["assets", "data"]
 
 
 def main() -> int:
+    publishable_key = os.environ.get("CLOUDBASE_PUBLISHABLE_KEY", "")
+    if not publishable_key:
+        print("CLOUDBASE_PUBLISHABLE_KEY is required", file=sys.stderr)
+        return 1
     if BUILD.exists():
         shutil.rmtree(BUILD)
     BUILD.mkdir(parents=True)
@@ -46,6 +51,11 @@ def main() -> int:
     admin_source = ROOT / "cloudbase" / "admin"
     if admin_source.is_dir():
         shutil.copytree(admin_source, BUILD / "admin")
+        config_path = BUILD / "admin" / "config.js"
+        config = config_path.read_text(encoding="utf-8")
+        if "__CLOUDBASE_PUBLISHABLE_KEY__" not in config:
+            raise RuntimeError("Admin config placeholder is missing")
+        config_path.write_text(config.replace("__CLOUDBASE_PUBLISHABLE_KEY__", publishable_key), encoding="utf-8")
         copied += sum(1 for path in (BUILD / "admin").rglob("*") if path.is_file())
     print(BUILD)
     print(f"Prepared {copied} public files in {BUILD}", file=sys.stderr)
