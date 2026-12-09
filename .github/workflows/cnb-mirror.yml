@@ -1,0 +1,48 @@
+name: CNB mirror (manual verification)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cnb-mirror-main
+  cancel-in-progress: false
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Push main without force
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          GIT_TERMINAL_PROMPT: "0"
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$CNB_TOKEN" ]; then
+            echo "::error::CNB_TOKEN repository secret is not configured"
+            exit 1
+          fi
+          umask 077
+          askpass="$(mktemp)"
+          trap 'rm -f "$askpass"' EXIT
+          cat > "$askpass" <<'EOF'
+          #!/bin/sh
+          case "$1" in
+            *Username*) printf '%s\n' cnb ;;
+            *) printf '%s\n' "$CNB_TOKEN" ;;
+          esac
+          EOF
+          chmod 700 "$askpass"
+          export GIT_ASKPASS="$askpass"
+          remote=https://cnb.cool/meideqingnian/website
+          git -c credential.helper= push "$remote" HEAD:refs/heads/main
+          local_sha="$(git rev-parse HEAD)"
+          remote_sha="$(git -c credential.helper= ls-remote "$remote" refs/heads/main | cut -f1)"
+          test "$local_sha" = "$remote_sha"
+          echo "Verified CNB main: $remote_sha"
