@@ -81,6 +81,7 @@ jobs:
         working-directory: cloudbase
         run: |
           set -euo pipefail
+          npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
           npx --no-install tcb --config-file cloudbaserc.local.json fn deploy public-api --httpFn --force --install-dependency false
 
       - name: Ensure public API gateway route
