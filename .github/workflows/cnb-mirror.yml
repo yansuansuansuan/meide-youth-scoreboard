@@ -44,7 +44,7 @@ jobs:
           EOF
           chmod 700 "$askpass"
           export GIT_ASKPASS="$askpass"
-          remote=https://cnb.cool/meideqingnian/website
+          remote=https://cnb@cnb.cool/meideqingnian/website.git
           git -c credential.helper= push "$remote" HEAD:refs/heads/main
           local_sha="$(git rev-parse HEAD)"
           remote_sha="$(git -c credential.helper= ls-remote "$remote" refs/heads/main | cut -f1)"
