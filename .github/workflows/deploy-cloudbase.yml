@@ -96,6 +96,7 @@ jobs:
         run: |
           set -euo pipefail
           site="https://${TCB_ENV_ID}-1524367078.tcloudbaseapp.com"
+          domain="${TCB_ENV_ID}-1524367078.${TCB_REGION}.app.tcloudbase.com"
           api="https://${domain}/public-api"
           curl --fail --silent --show-error --retry 5 --retry-delay 5 "$site/" -o /tmp/meide-home.html
           curl --fail --silent --show-error --retry 5 --retry-delay 5 "$site/admin/" -o /tmp/meide-admin.html
