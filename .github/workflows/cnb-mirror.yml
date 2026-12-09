@@ -15,58 +15,34 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Checkout main
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           ref: main
           fetch-depth: 0
           persist-credentials: false
-      - name: Push main without force
+      - name: Verify CNB and push main without force
         env:
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
           GIT_TERMINAL_PROMPT: "0"
         shell: bash
         run: |
           set -euo pipefail
-          if [ -z "$CNB_TOKEN" ]; then
-            echo "::error::CNB_TOKEN repository secret is not configured"
-            exit 1
-          fi
+          test -n "$CNB_TOKEN"
           python3 - <<'PY'
-          import json, os, urllib.request, urllib.error
-          for path in ('/user','/user/groups?page=1&page_size=100','/meideqingnian/website','/meideqingnian/-/repos?page=1&page_size=100','/user/repos?search=website&role=Developer&page_size=100'):
-              req=urllib.request.Request('https://api.cnb.cool'+path,headers={'Authorization':'Bearer '+os.environ['CNB_TOKEN'],'Accept':'application/json'})
-              try:
-                  with urllib.request.urlopen(req,timeout=15) as res:
-                      obj=json.load(res)
-                      print(path, res.status)
-                      if path=='/user':
-                          print('Account matches creator profile:', obj.get('username')=='cnb.d44zPecQhIA')
-                      else:
-                          print('Target org present:', 'meideqingnian' in json.dumps(obj).lower(), 'Target repository present:', 'meideqingnian/website' in json.dumps(obj).lower())
-                          print('Response structure:',list(obj.keys()) if isinstance(obj,dict) else 'list length '+str(len(obj)) if isinstance(obj,list) else type(obj).__name__)
-              except urllib.error.HTTPError as e:
-                  print(path,e.code)
-                  try:
-                      data=json.loads(e.read())
-                      print('Error code:',data.get('code','unknown'))
-                  except Exception: pass
-              except Exception as e:
-                  print(path,type(e).__name__)
+          import json, os, urllib.request
+          req=urllib.request.Request('https://api.cnb.cool/meideqingnian/-/repos?page=1&page_size=100',headers={'Authorization':'Bearer '+os.environ['CNB_TOKEN'],'Accept':'application/json'})
+          with urllib.request.urlopen(req,timeout=15) as r:
+              for item in json.load(r):
+                  if 'meideqingnian/website' in json.dumps(item).lower():
+                      print('Target repository fields:', {k:item[k] for k in ('access','role','slug','slug_path','default_branch','type','visibility','is_empty','repo_type') if k in item})
           PY
-          umask 077
-          askpass="$(mktemp)"
-          trap 'rm -f "$askpass"' EXIT
-          cat > "$askpass" <<'EOF'
-          #!/bin/sh
-          case "$1" in
-            *Username*) printf '%s\n' cnb ;;
-            *) printf '%s\n' "$CNB_TOKEN" ;;
-          esac
-          EOF
-          chmod 700 "$askpass"
-          export GIT_ASKPASS="$askpass"
-          remote=https://cnb@cnb.cool/meideqingnian/website
+          encoded="$(printf 'cnb:%s' "$CNB_TOKEN" | base64 -w0)"
+          echo "::add-mask::$encoded"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=http.https://cnb.cool/.extraheader
+          export GIT_CONFIG_VALUE_0="Authorization: Basic $encoded"
+          remote=https://cnb.cool/meideqingnian/website
+          git -c credential.helper= ls-remote "$remote"
           git -c credential.helper= push "$remote" HEAD:refs/heads/main
           local_sha="$(git rev-parse HEAD)"
           remote_sha="$(git -c credential.helper= ls-remote "$remote" refs/heads/main | cut -f1)"
