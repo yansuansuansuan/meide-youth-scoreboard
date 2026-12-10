@@ -4,7 +4,8 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const show = (id) => ["screen-loading", "screen-login", "screen-register", "screen-pending", "screen-main"].forEach(s => $(s).hidden = (s !== id));
+const show = (id) => ["screen-login", "screen-pending", "screen-main"].forEach(s => $(s).hidden = (s !== id));
+const escapeHtml = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"})[c]);
 
 let token = sessionStorage.getItem("md_token") || null;
 let me = null;
@@ -47,7 +48,7 @@ async function api(path, { method = "GET", auth = true, body = null } = {}) {
   const text = await res.text();
   let json = null; try { json = JSON.parse(text); } catch (e) { json = { raw: text }; }
   if (isServiceDown(res.status, text)) {
-    markServiceDown("云端本月免费额度已用完，服务暂停。数据不会丢失，额度重置后可继续录入。");
+    markServiceDown("云端服务暂时不可用，请稍后重试或联系管理员。");
   } else if (res.status === 200) {
     markServiceUp();
   }
@@ -79,7 +80,23 @@ async function boot() {
   }
 }
 
-function logout() { token = null; sessionStorage.removeItem("md_token"); me = null; show("screen-login"); }
+function logout() {
+  token = null; sessionStorage.removeItem("md_token"); me = null;
+  clearTimeout(searchTimer);
+  $("userbox").hidden = true;
+  $("adminCard").hidden = true; $("btnNewActivity").hidden = true;
+  $("newActivityBox").hidden = true;
+  $("pendingUsers").textContent = "";
+  $("loginPwd").value = "";
+  $("userName").textContent = ""; $("userRole").textContent = "";
+  $("historyList").textContent = "";
+  $("childSearch").value = ""; $("suggest").textContent = "";
+  $("newChildBox").hidden = true; $("childCard").hidden = true; $("pointCard").hidden = true;
+  $("noteInput").value = ""; $("customDelta").value = "";
+  selectedChild = null; selectedActivity = null; activities = []; delta = 0;
+  updateDelta();
+  show("screen-login");
+}
 
 /* ---------- 登录 / 注册 ---------- */
 $("btnLogin").onclick = async () => {
@@ -112,12 +129,15 @@ $("btnRefreshPending").onclick = async () => {
 
 /* ---------- 主界面 ---------- */
 function enterMain() {
+  $("userName").textContent = me.name || me.uid;
+  $("userRole").textContent = me.role === "admin" ? "管理员" : me.role === "pending" ? "待激活" : "志愿者";
+  $("userbox").hidden = false;
+  const isAdmin = me.role === "admin";
+  $("btnNewActivity").hidden = !isAdmin; $("adminCard").hidden = !isAdmin;
+  $("newActivityBox").hidden = true;
   if (me.role === "pending") { show("screen-pending"); return; }
   show("screen-main");
-  $("userName").textContent = me.name || me.uid;
-  $("userRole").textContent = me.role === "admin" ? "管理员" : "志愿者";
-  $("userbox").hidden = false;
-  if (me.role === "admin") { $("btnNewActivity").hidden = false; $("adminCard").hidden = false; loadUsers(); }
+  if (isAdmin) loadUsers();
   loadActivities();
 }
 
@@ -156,7 +176,7 @@ async function doSearch(kw) {
   const ul = $("suggest"); ul.innerHTML = "";
   list.forEach(c => {
     const li = document.createElement("li");
-    li.innerHTML = `<span>${c.name}${c.isTest ? " <i style='color:#bbb'>[测试]</i>" : ""}</span><span class="pts">${Number(c.totalPoints).toFixed(2)} 分</span>`;
+    li.innerHTML = `<span>${escapeHtml(c.name)}${c.isTest ? " <i style='color:#bbb'>[测试]</i>" : ""}</span><span class="pts">${Number(c.totalPoints).toFixed(2)} 分</span>`;
     li.onclick = () => selectChild(c);
     ul.appendChild(li);
   });
@@ -226,7 +246,7 @@ function showSave(msg, okFlag) {
 function addHistory(name, d, total) {
   const div = document.createElement("div"); div.className = "h-item";
   const t = new Date().toLocaleTimeString("zh-CN");
-  div.innerHTML = `<span>${t} · ${name}</span><span>${selectedActivity.name}</span><b class="${d > 0 ? "up" : "down"}">${d > 0 ? "+" : ""}${d.toFixed(2)}</b><span>累计 ${Number(total).toFixed(2)}</span>`;
+  div.innerHTML = `<span>${t} · ${escapeHtml(name)}</span><span>${escapeHtml(selectedActivity.name)}</span><b class="${d > 0 ? "up" : "down"}">${d > 0 ? "+" : ""}${d.toFixed(2)}</b><span>累计 ${Number(total).toFixed(2)}</span>`;
   $("historyList").prepend(div);
 }
 
@@ -238,7 +258,7 @@ async function loadUsers() {
     box.innerHTML = "";
     (r.users || []).forEach(u => {
       const div = document.createElement("div"); div.className = "u-item";
-      div.innerHTML = `<span>${u.name || u.username}${u.isStudent ? "（大学生志愿者）" : ""} · ${u.role === "pending" ? "待激活" : u.role === "admin" ? "管理员" : "志愿者"}</span>`;
+      div.innerHTML = `<span>${escapeHtml(u.name || u.username)}${u.isStudent ? "（大学生志愿者）" : ""} · ${u.role === "pending" ? "待激活" : u.role === "admin" ? "管理员" : "志愿者"}</span>`;
       if (u.role === "pending") {
         const b = document.createElement("button");
         b.className = "ghost-btn small"; b.textContent = "激活为志愿者";
