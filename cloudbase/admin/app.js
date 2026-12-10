@@ -93,7 +93,7 @@ function logout() {
   $("childSearch").value = ""; $("suggest").textContent = "";
   $("newChildBox").hidden = true; $("childCard").hidden = true; $("pointCard").hidden = true;
   $("noteInput").value = ""; $("customDelta").value = "";
-  selectedChild = null; selectedActivity = null; activities = []; delta = 0;
+  selectedChild = null; selectedActivity = null; activities = []; delta = 0; currentIdemKey = null;
   updateDelta();
   show("screen-login");
 }
@@ -119,7 +119,7 @@ $("btnLogin").onclick = async () => {
   }
 };
 $("loginPwd").addEventListener("keydown", e => { if (e.key === "Enter") $("btnLogin").click(); });
-$("btnLogout").onclick = logout;
+$("btnLogout").onclick = () => { if (!saving) logout(); };
 
 /* ---------- 待激活 ---------- */
 $("btnRefreshPending").onclick = async () => {
