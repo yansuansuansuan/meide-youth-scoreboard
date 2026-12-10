@@ -55,6 +55,13 @@ jobs:
         with:
           python-version: "3.x"
 
+      - name: Check frontend syntax and admin UI
+        run: |
+          node --check app.js
+          node --check cloud-data.js
+          node --check cloudbase/admin/app.js
+          node cloudbase/tests/admin-smoke.cjs
+
       - name: Install pinned CloudBase CLI
         run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
 
