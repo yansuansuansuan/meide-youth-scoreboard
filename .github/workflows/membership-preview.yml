@@ -75,7 +75,8 @@ jobs:
           curl --fail --silent --show-error --retry 3 "$site/member-preview.html" -o /tmp/preview-live.html
           grep -q 'const DEMO = true;' /tmp/preview-live.html
           grep -q 'data:image/webp;base64,' /tmp/preview-live.html
-          grep -q 'id="demoSeed"' /tmp/preview-live.html
+          grep -q 'id="familyHome"' /tmp/preview-live.html
+          grep -q 'id="familyDetail"' /tmp/preview-live.html
           curl --fail --silent --show-error "$site/" -o /tmp/home.html
           grep -q '美德少年' /tmp/home.html
           echo "PASS: isolated preview published; existing homepage reachable"
