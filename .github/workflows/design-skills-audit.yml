@@ -1,0 +1,67 @@
+name: Original design skills audit (isolated)
+on:
+  push:
+    branches: [qa/member-design-skills]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            cloudbase/member
+            assets
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Leonxlnx/taste-skill
+          ref: 952435f63acece7d2fcb4b4d3c1786c1c43603e0
+          path: upstream-taste
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: pbakaus/impeccable
+          ref: bc91dceb9443dfa14e8c2f4b1e50cfeb30a8d382
+          path: upstream-impeccable
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+      - name: Prepare synthetic UI only
+        run: |
+          set -eu
+          mkdir -p /tmp/meide-design/assets
+          sed 's/const DEMO = false;/const DEMO = true;/' cloudbase/member/index.html > /tmp/meide-design/index.html
+          cp assets/mascot.png assets/avatar_*.jpg /tmp/meide-design/assets/
+          grep -q 'const DEMO = true;' /tmp/meide-design/index.html
+          cd /tmp/meide-design
+          node -v
+          google-chrome --version
+          printf '# Product\nPrivate family membership tool. Synthetic preview only. Operate mode.\n' > PRODUCT.md
+          printf '# Design\nExisting Meide mascot, forest green, warm neutral surfaces. Fast purposeful interaction.\n' > DESIGN.md
+      - name: Execute original Taste Skill tools
+        shell: bash
+        run: |
+          cd /tmp/meide-design
+          taste="$GITHUB_WORKSPACE/upstream-taste/skills/taste-skill"
+          runcheck() { echo "::group::$1"; shift; "$@"; status=$?; echo "ORIGINAL_TOOL_EXIT=$status"; echo "::endgroup::"; }
+          runcheck copy-lint node "$taste/scripts/copy-lint.mjs" index.html --kind software
+          runcheck layout node "$taste/assets/layout/check.mjs" --url index.html --sizes 1440x900,768x1024,390x844,320x700 --shots /tmp/meide-design/shots --root /tmp/meide-design
+          runcheck perf node "$taste/scripts/perf.mjs" index.html --root /tmp/meide-design --runs 1
+      - name: Execute original Impeccable engine
+        shell: bash
+        run: |
+          cd /tmp/meide-design
+          engine="$GITHUB_WORKSPACE/upstream-impeccable/.agents/skills/impeccable/scripts/impeccable"
+          chmod +x "$engine"
+          runcheck() { echo "::group::$1"; shift; "$@"; status=$?; echo "ORIGINAL_TOOL_EXIT=$status"; echo "::endgroup::"; }
+          runcheck context "$engine" context --target index.html
+          python -m http.server 8765 --bind 127.0.0.1 >/tmp/meide-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          sleep 1
+          runcheck detect "$engine" detect http://127.0.0.1:8765/ --json
+          runcheck shot "$engine" shot http://127.0.0.1:8765/
