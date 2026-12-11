@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-          ref: 80700f52b0c0e624d50b9e3b546b3d526d825159
+          ref: e825bc6ac8d53d3eca2f99f0335879ecd772f0a0
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /cloudbase/member/
