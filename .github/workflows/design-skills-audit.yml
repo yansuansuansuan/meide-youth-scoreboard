@@ -47,17 +47,20 @@ jobs:
         run: |
           cd /tmp/meide-design
           taste="$GITHUB_WORKSPACE/upstream-taste/skills/taste-skill"
-          runcheck() { echo "::group::$1"; shift; "$@"; status=$?; echo "ORIGINAL_TOOL_EXIT=$status"; echo "::endgroup::"; }
+          runcheck() { echo "::group::$1"; shift; status=0; "$@" || status=$?; echo "ORIGINAL_TOOL_EXIT=$status"; echo "::endgroup::"; }
           runcheck copy-lint node "$taste/scripts/copy-lint.mjs" index.html --kind software
           runcheck layout node "$taste/assets/layout/check.mjs" --url index.html --sizes 1440x900,768x1024,390x844,320x700 --shots /tmp/meide-design/shots --root /tmp/meide-design
+          runcheck shoot node "$taste/scripts/shoot.mjs" --url index.html --root /tmp/meide-design --w 1440 --out /tmp/meide-design/desktop.png --no-tiles
+          runcheck shoot-mobile node "$taste/scripts/shoot.mjs" --url index.html --root /tmp/meide-design --w 390 --out /tmp/meide-design/mobile.png --no-tiles
           runcheck perf node "$taste/scripts/perf.mjs" index.html --root /tmp/meide-design --runs 1
       - name: Execute original Impeccable engine
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           cd /tmp/meide-design
           engine="$GITHUB_WORKSPACE/upstream-impeccable/.agents/skills/impeccable/scripts/impeccable"
           chmod +x "$engine"
-          runcheck() { echo "::group::$1"; shift; "$@"; status=$?; echo "ORIGINAL_TOOL_EXIT=$status"; echo "::endgroup::"; }
+          runcheck() { echo "::group::$1"; shift; status=0; "$@" || status=$?; echo "ORIGINAL_TOOL_EXIT=$status"; echo "::endgroup::"; }
           runcheck context "$engine" context --target index.html
           python -m http.server 8765 --bind 127.0.0.1 >/tmp/meide-http.log 2>&1 &
           server=$!
