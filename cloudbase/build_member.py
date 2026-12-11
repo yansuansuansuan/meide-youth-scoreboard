@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""Build a member page with the original mascot optimized, never changing the shared artwork."""
+import argparse
+import base64
+from io import BytesIO
+from pathlib import Path
+from PIL import Image
+ROOT=Path(__file__).resolve().parents[1]
+def build(output, demo=False):
+    source=(ROOT/'cloudbase/member/index.html').read_text(encoding='utf-8')
+    original=ROOT/'assets/mascot.png'
+    with Image.open(original) as image:
+        image=image.convert('RGBA')
+        image.thumbnail((420,420),Image.Resampling.LANCZOS)
+        buf=BytesIO()
+        image.save(buf,format='WEBP',quality=88,method=6)
+    data=buf.getvalue()
+    assert len(data)<original.stat().st_size, 'Optimized mascot must be smaller'
+    uri='data:image/webp;base64,'+base64.b64encode(data).decode('ascii')
+    source=source.replace('/assets/mascot.png',uri)
+    if demo:
+        source=source.replace('const DEMO = false;','const DEMO = true;')
+    Path(output).parent.mkdir(parents=True,exist_ok=True)
+    Path(output).write_text(source,encoding='utf-8')
+    print(f'Mascot {original.stat().st_size} -> {len(data)} bytes; demo={demo}')
+if __name__=='__main__':
+    p=argparse.ArgumentParser()
+    p.add_argument('output')
+    p.add_argument('--demo',action='store_true')
+    a=p.parse_args()
+    build(a.output,a.demo)

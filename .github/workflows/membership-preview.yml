@@ -35,7 +35,9 @@ jobs:
       - name: Build synthetic-only preview
         run: |
           mkdir -p cloudbase/member-preview-build
-          sed 's/const DEMO = false;/const DEMO = true;/' cloudbase/member/index.html > cloudbase/member-preview-build/member-preview.html
+          python3 -m venv /tmp/member-build-venv
+          /tmp/member-build-venv/bin/pip install --quiet Pillow==11.3.0
+          /tmp/member-build-venv/bin/python cloudbase/build_member.py cloudbase/member-preview-build/member-preview.html --demo
           grep -q 'const DEMO = true;' cloudbase/member-preview-build/member-preview.html
       - name: Browser regression test
         run: |
@@ -49,25 +51,31 @@ jobs:
     timeout-minutes: 15
     env:
       TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
-      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "20"
+      - name: Build optimized preview
+        run: |
+          python3 -m venv /tmp/member-build-venv
+          /tmp/member-build-venv/bin/pip install --quiet Pillow==11.3.0
+          /tmp/member-build-venv/bin/python cloudbase/build_member.py /tmp/meide-preview/member-preview.html --demo
+          grep -q 'const DEMO = true;' /tmp/meide-preview/member-preview.html
       - name: Publish synthetic-only preview to a separate file on the existing site
+        env:
+          TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p /tmp/meide-preview
-          sed 's/const DEMO = false;/const DEMO = true;/' cloudbase/member/index.html > /tmp/meide-preview/member-preview.html
-          grep -q 'const DEMO = true;' /tmp/meide-preview/member-preview.html
           npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
           npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
           npx --no-install tcb hosting deploy /tmp/meide-preview/member-preview.html member-preview.html -e "$TCB_ENV_ID"
           site="https://${TCB_ENV_ID}-1524367078.tcloudbaseapp.com"
           curl --fail --silent --show-error --retry 3 "$site/member-preview.html" -o /tmp/preview-live.html
           grep -q 'const DEMO = true;' /tmp/preview-live.html
+          grep -q 'data:image/webp;base64,' /tmp/preview-live.html
+          grep -q 'id="demoSeed"' /tmp/preview-live.html
           curl --fail --silent --show-error "$site/" -o /tmp/home.html
           grep -q '美德少年' /tmp/home.html
           echo "PASS: isolated preview published; existing homepage reachable"
