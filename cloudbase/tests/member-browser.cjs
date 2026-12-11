@@ -21,7 +21,7 @@ const path=require('node:path');
  await page.locator('#demoRole').selectOption('parent-b');await page.waitForFunction(()=>document.querySelector('#parentName').value==='');
  assert.equal(await page.locator('.child').count(),0);
  await page.locator('#demoRole').selectOption('admin');await page.locator('#ageFilter').selectOption('7-9');await page.locator('#interestFilter').selectOption('family');await page.locator('#psychFilter').selectOption('true');
- await page.locator('#filterForm button[type=submit]').click().catch(async()=>page.locator('#filterForm button').first().click());
+ await page.locator('#filterForm button').first().click();
  await page.waitForFunction(()=>document.querySelector('#resultCount').textContent.includes('1 户'));
  assert.match(await page.locator('#results').textContent(),/虚构家庭甲（已修改）/);
  await page.locator('#demoRole').selectOption('volunteer');await page.locator('#denied').waitFor({state:'visible'});assert.equal(await page.locator('#staff').isVisible(),false);
