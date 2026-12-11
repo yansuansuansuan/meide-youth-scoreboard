@@ -12,9 +12,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+          ref: 80700f52b0c0e624d50b9e3b546b3d526d825159
+          sparse-checkout-cone: false
           sparse-checkout: |
-            cloudbase/member
-            assets
+            /cloudbase/member/
+            /cloudbase/build_member.py
+            /assets/mascot.png
+            /assets/avatar_*.jpg
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: Leonxlnx/taste-skill
@@ -34,14 +38,16 @@ jobs:
         run: |
           set -eu
           mkdir -p /tmp/meide-design/assets
-          sed 's/const DEMO = false;/const DEMO = true;/' cloudbase/member/index.html > /tmp/meide-design/index.html
+          python3 -m venv /tmp/meide-skill-venv
+          /tmp/meide-skill-venv/bin/pip install --quiet Pillow==11.3.0
+          /tmp/meide-skill-venv/bin/python cloudbase/build_member.py /tmp/meide-design/index.html --demo
           cp assets/mascot.png assets/avatar_*.jpg /tmp/meide-design/assets/
           grep -q 'const DEMO = true;' /tmp/meide-design/index.html
           cd /tmp/meide-design
           node -v
           google-chrome --version
           printf '# Product\nPrivate family membership tool. Synthetic preview only. Operate mode.\n' > PRODUCT.md
-          printf '# Design\nExisting Meide mascot, forest green, warm neutral surfaces. Fast purposeful interaction.\n' > DESIGN.md
+          cp "$GITHUB_WORKSPACE/cloudbase/member/DESIGN.md" DESIGN.md
       - name: Execute original Taste Skill tools
         shell: bash
         run: |
