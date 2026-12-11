@@ -28,7 +28,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cat cloudbase/tests/member-auth-stub.sql cloudbase/migrations/20261209034539_init_meide_scoreboard.sql cloudbase/migrations/20261211090000_membership_v1.sql cloudbase/migrations/20261211090100_existing_role_guard.sql cloudbase/tests/member-permissions.sql | docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -v ON_ERROR_STOP=1
+          cat cloudbase/tests/member-auth-stub.sql cloudbase/migrations/20261209034539_init_meide_scoreboard.sql cloudbase/migrations/20261211090000_membership_v1.sql cloudbase/migrations/20261211090100_existing_role_guard.sql cloudbase/migrations/20261211090200_member_contact_school.sql cloudbase/tests/member-permissions.sql | docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -v ON_ERROR_STOP=1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "20"
