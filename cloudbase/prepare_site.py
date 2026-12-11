@@ -57,6 +57,10 @@ def main() -> int:
             raise RuntimeError("Admin config placeholder is missing")
         config_path.write_text(config.replace("__CLOUDBASE_PUBLISHABLE_KEY__", publishable_key), encoding="utf-8")
         copied += sum(1 for path in (BUILD / "admin").rglob("*") if path.is_file())
+    member_source = ROOT / 'cloudbase' / 'member'
+    if member_source.is_dir():
+        shutil.copytree(member_source, BUILD / 'member')
+        copied += sum(1 for path in (BUILD / 'member').rglob('*') if path.is_file())
     print(BUILD)
     print(f"Prepared {copied} public files in {BUILD}", file=sys.stderr)
     return 0
