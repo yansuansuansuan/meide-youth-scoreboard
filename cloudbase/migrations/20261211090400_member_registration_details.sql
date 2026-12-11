@@ -25,22 +25,7 @@ BEGIN
  FOR child IN SELECT value FROM jsonb_array_elements(p_children) LOOP
   IF jsonb_typeof(child) IS DISTINCT FROM 'object' OR jsonb_typeof(child->'name') IS DISTINCT FROM 'string' OR jsonb_typeof(child->'ageBand') IS DISTINCT FROM 'string' OR length(btrim(child->>'name')) NOT BETWEEN 1 AND 40 OR (child->>'ageBand') NOT IN ('0-3','4-6','7-9','10-12','13-15','16-18','18+') THEN RAISE EXCEPTION '请填写有效的孩子称呼和年龄段'; END IF;
   IF jsonb_typeof(child->'school') IS DISTINCT FROM 'string' OR length(btrim(child->>'school')) NOT BETWEEN 1 AND 100 THEN RAISE EXCEPTION '请填写孩子就读学校（未入学可填写未入学）'; END IF;
-  IF jsonb_typeof(child->'age') IS DISTINCT FROM 'number' OR (child->>'age') !~ '^[0-9]{1,2}
- END LOOP;
- FOREACH item IN ARRAY COALESCE(p_interests,ARRAY[]::text[]) LOOP
-  IF item IS NULL OR item NOT IN ('social','family','volunteer') THEN RAISE EXCEPTION '服务意向无效'; END IF;
- END LOOP;
- IF p_revision=0 THEN
-  INSERT INTO public.md_families(owner_uid,parent_name,parent_contact,source,support_topic,support_format,children,interests,psychology_interest) VALUES(u,btrim(p_parent_name),btrim(p_parent_contact),p_source,p_support_topic,p_support_format,clean,COALESCE(p_interests,'{}'),p_psychology_interest) ON CONFLICT DO NOTHING;
- ELSE
-  UPDATE public.md_families SET parent_name=btrim(p_parent_name),parent_contact=btrim(p_parent_contact),source=p_source,support_topic=p_support_topic,support_format=p_support_format,children=clean,interests=COALESCE(p_interests,'{}'),psychology_interest=p_psychology_interest,revision=revision+1,updated_at=now() WHERE owner_uid=u AND revision=p_revision;
- END IF;
- GET DIAGNOSTICS affected=ROW_COUNT;
- IF affected<>1 THEN RAISE EXCEPTION '档案已在其他页面更新，请刷新后重试'; END IF;
- RETURN public.member_get_own();
-END $$;
-
- THEN RAISE EXCEPTION '请填写有效年龄'; END IF;
+  IF jsonb_typeof(child->'age') IS DISTINCT FROM 'number' OR (child->>'age') !~ '^[0-9]{1,2}$' THEN RAISE EXCEPTION '请填写有效年龄'; END IF;
   age_num:=(child->>'age')::integer; IF age_num NOT BETWEEN 0 AND 25 THEN RAISE EXCEPTION '请填写有效年龄'; END IF;
   IF jsonb_typeof(child->'grade') IS DISTINCT FROM 'string' OR child->>'grade' NOT IN ('未入学','幼儿园小班','幼儿园中班','幼儿园大班','小学1年级','小学2年级','小学3年级','小学4年级','小学5年级','小学6年级','初一','初二','初三','高一','高二','高三','中职/技校','大学及以上','其他') THEN RAISE EXCEPTION '请选择就读年级'; END IF;
   band:=CASE WHEN age_num<=3 THEN '0-3' WHEN age_num<=6 THEN '4-6' WHEN age_num<=9 THEN '7-9' WHEN age_num<=12 THEN '10-12' WHEN age_num<=15 THEN '13-15' WHEN age_num<=18 THEN '16-18' ELSE '18+' END;
