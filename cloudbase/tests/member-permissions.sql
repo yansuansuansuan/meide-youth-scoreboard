@@ -15,12 +15,13 @@ SELECT set_config('request.jwt.claim.sub','qa-parent-a',false);
 DO $$ DECLARE f jsonb; BEGIN
  f:=public.member_get_own(); IF (f->>'revision')::int<>0 THEN RAISE EXCEPTION 'Expected empty family'; END IF;
  BEGIN PERFORM public.member_save_own('缺联系','', '[]'::jsonb,'{}',NULL,0); RAISE EXCEPTION 'Missing contact accepted'; EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'请输入有效的家长联系方式' THEN RAISE; END IF; END;
+ BEGIN PERFORM public.member_save_own('缺孩子','00000000000','[]'::jsonb,'{}',NULL,0); RAISE EXCEPTION 'Missing child accepted'; EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'请至少填写一位孩子的资料' THEN RAISE; END IF; END;
  BEGIN PERFORM public.member_save_own('缺学校','00000000000','[{"name":"虚构儿童","ageBand":"4-6"}]'::jsonb,'{}',NULL,0); RAISE EXCEPTION 'Missing school accepted'; EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'请填写孩子就读学校（未入学可填写未入学）' THEN RAISE; END IF; END;
  f:=public.member_save_own('虚构家庭甲','00000000000','[{"name":"测试小禾","ageBand":"4-6","school":"演示幼儿园"},{"name":"测试小树","ageBand":"10-12","school":"演示小学"}]'::jsonb,ARRAY['social'],NULL,0);
  IF f->>'parentContact'<>'00000000000' OR f->'children'->0->>'school'<>'演示幼儿园' OR (f->>'childCount')::int<>2 OR f->'psychologyInterest'<>'null'::jsonb THEN RAISE EXCEPTION 'Create failed'; END IF;
  f:=public.member_save_own('虚构家庭甲（已修改）','00000000000','[{"name":"测试小禾","ageBand":"7-9","school":"演示小学"},{"name":"测试小树","ageBand":"10-12","school":"演示小学","diagnosis":"discard-me"}]'::jsonb,ARRAY['social','family'],true,1);
  IF (f->>'revision')::int<>2 OR f->'children'->1 ? 'diagnosis' THEN RAISE EXCEPTION 'Edit/minimization failed'; END IF;
- BEGIN PERFORM public.member_save_own('陈旧版本','00000000000','[]'::jsonb,'{}',NULL,1); RAISE EXCEPTION 'Stale write accepted'; EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'档案已在其他页面更新，请刷新后重试' THEN RAISE; END IF; END;
+ BEGIN PERFORM public.member_save_own('陈旧版本','00000000000','[{"name":"测试小禾","ageBand":"7-9","school":"演示小学"}]'::jsonb,'{}',NULL,1); RAISE EXCEPTION 'Stale write accepted'; EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'档案已在其他页面更新，请刷新后重试' THEN RAISE; END IF; END;
  BEGIN PERFORM public.member_search(NULL,NULL,NULL,0); RAISE EXCEPTION 'Parent could search'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN PERFORM * FROM public.md_families; RAISE EXCEPTION 'Parent could read raw table'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN PERFORM public.member_enable_parent('qa-unknown'); RAISE EXCEPTION 'Parent could grant access'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
