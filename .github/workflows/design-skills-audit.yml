@@ -13,7 +13,7 @@ jobs:
         with:
           persist-credentials: false
           ref: 80700f52b0c0e624d50b9e3b546b3d526d825159
-          sparse-checkout-cone: false
+          sparse-checkout-cone-mode: false
           sparse-checkout: |
             /cloudbase/member/
             /cloudbase/build_member.py
@@ -60,7 +60,6 @@ jobs:
           runcheck shoot-mobile node "$taste/scripts/shoot.mjs" --url index.html --root /tmp/meide-design --w 390 --out /tmp/meide-design/mobile.png --no-tiles
           runcheck perf node "$taste/scripts/perf.mjs" index.html --root /tmp/meide-design --runs 1
       - name: Execute original Impeccable engine
-        if: ${{ !cancelled() }}
         shell: bash
         run: |
           cd /tmp/meide-design
