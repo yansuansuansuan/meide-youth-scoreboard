@@ -98,7 +98,7 @@ jobs:
           npx --no-install tcb gateway route add -e "$TCB_ENV_ID" -d "$domain" --path /public-api --target 'function:public-api:$DEFAULT' --path-transmission || npx --no-install tcb gateway route list -e "$TCB_ENV_ID" -d "$domain"
 
       - name: Publish static site and admin console
-        run: npx --no-install tcb hosting deploy cloudbase/.site-build . --entry index.html,admin/index.html
+        run: npx --no-install tcb hosting deploy cloudbase/.site-build . --entry index.html,admin/index.html,member/index.html
 
       - name: Verify live site and API
         run: |

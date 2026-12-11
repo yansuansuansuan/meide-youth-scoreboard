@@ -1,0 +1,73 @@
+name: Membership V1 isolated tests and preview
+on:
+  push:
+    branches: [feature/membership-v1]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: membership-preview
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: synthetic-test-only
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Test actual SQL in isolated PostgreSQL with synthetic accounts
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat cloudbase/tests/member-auth-stub.sql cloudbase/migrations/20261209034539_init_meide_scoreboard.sql cloudbase/migrations/20261211090000_membership_v1.sql cloudbase/migrations/20261211090100_existing_role_guard.sql cloudbase/tests/member-permissions.sql | docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -v ON_ERROR_STOP=1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "20"
+      - name: Build synthetic-only preview
+        run: |
+          mkdir -p cloudbase/member-preview-build
+          sed 's/const DEMO = false;/const DEMO = true;/' cloudbase/member/index.html > cloudbase/member-preview-build/member-preview.html
+          grep -q 'const DEMO = true;' cloudbase/member-preview-build/member-preview.html
+      - name: Browser regression test
+        run: |
+          npm install --no-save --no-package-lock playwright@1.51.1
+          npx playwright install chromium --with-deps
+          node cloudbase/tests/member-browser.cjs
+          node cloudbase/tests/admin-smoke.cjs
+  preview:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "20"
+      - name: Publish synthetic-only preview to a separate file on the existing site
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/meide-preview
+          sed 's/const DEMO = false;/const DEMO = true;/' cloudbase/member/index.html > /tmp/meide-preview/member-preview.html
+          grep -q 'const DEMO = true;' /tmp/meide-preview/member-preview.html
+          npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+          npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+          npx --no-install tcb hosting deploy /tmp/meide-preview/member-preview.html member-preview.html -e "$TCB_ENV_ID"
+          site="https://${TCB_ENV_ID}-1524367078.tcloudbaseapp.com"
+          curl --fail --silent --show-error --retry 3 "$site/member-preview.html" -o /tmp/preview-live.html
+          grep -q 'const DEMO = true;' /tmp/preview-live.html
+          curl --fail --silent --show-error "$site/" -o /tmp/home.html
+          grep -q '美德少年' /tmp/home.html
+          echo "PASS: isolated preview published; existing homepage reachable"

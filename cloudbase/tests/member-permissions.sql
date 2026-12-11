@@ -1,0 +1,59 @@
+-- All accounts and records below are synthetic, in an ephemeral PostgreSQL container.
+INSERT INTO auth.users(sub,username) VALUES ('qa-admin','qa-admin'),('qa-parent-a','qa-parent-a'),('qa-parent-b','qa-parent-b'),('qa-volunteer','qa-volunteer'),('qa-unknown','qa-unknown');
+INSERT INTO public.md_profiles(uid,name,role) VALUES ('qa-admin','QA staff','admin'),('qa-volunteer','QA volunteer','volunteer');
+INSERT INTO public.md_children(id,name) VALUES ('qa-score-child','虚构积分儿童');
+INSERT INTO public.md_activities(id,name,date) VALUES ('qa-score-activity','虚构历史活动','2026-01-01');
+INSERT INTO public.md_records(id,child_id,activity_id,delta) VALUES ('qa-score-record','qa-score-child','qa-score-activity',3.5);
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','qa-admin',false);
+SELECT public.member_enable_parent('qa-parent-a');
+SELECT public.member_enable_parent('qa-parent-b');
+DO $$ BEGIN
+ BEGIN PERFORM public.member_enable_parent('qa-volunteer'); RAISE EXCEPTION 'Volunteer was incorrectly enabled'; EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'工作人员账号不能作为家长账号启用' THEN RAISE; END IF; END;
+END $$;
+SELECT set_config('request.jwt.claim.sub','qa-parent-a',false);
+DO $$ DECLARE f jsonb; BEGIN
+ f:=public.member_get_own(); IF (f->>'revision')::int<>0 THEN RAISE EXCEPTION 'Expected empty family'; END IF;
+ f:=public.member_save_own('虚构家庭甲','[{"name":"测试小禾","ageBand":"4-6"},{"name":"测试小树","ageBand":"10-12"}]'::jsonb,ARRAY['social'],NULL,0);
+ IF (f->>'childCount')::int<>2 OR f->'psychologyInterest'<>'null'::jsonb THEN RAISE EXCEPTION 'Create failed'; END IF;
+ f:=public.member_save_own('虚构家庭甲（已修改）','[{"name":"测试小禾","ageBand":"7-9"},{"name":"测试小树","ageBand":"10-12","diagnosis":"discard-me"}]'::jsonb,ARRAY['social','family'],true,1);
+ IF (f->>'revision')::int<>2 OR f->'children'->1 ? 'diagnosis' THEN RAISE EXCEPTION 'Edit/minimization failed'; END IF;
+ BEGIN PERFORM public.member_save_own('陈旧版本','[]'::jsonb,'{}',NULL,1); RAISE EXCEPTION 'Stale write accepted'; EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'档案已在其他页面更新，请刷新后重试' THEN RAISE; END IF; END;
+ BEGIN PERFORM public.member_search(NULL,NULL,NULL,0); RAISE EXCEPTION 'Parent could search'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM * FROM public.md_families; RAISE EXCEPTION 'Parent could read raw table'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.member_enable_parent('qa-unknown'); RAISE EXCEPTION 'Parent could grant access'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+SELECT set_config('request.jwt.claim.sub','qa-parent-b',false);
+DO $$ DECLARE f jsonb; BEGIN
+ f:=public.member_get_own(); IF (f->>'revision')::int<>0 OR (f->>'childCount')::int<>0 THEN RAISE EXCEPTION 'Cross-family exposure'; END IF;
+ f:=public.member_save_own('虚构家庭乙','[{"name":"测试小月","ageBand":"4-6"}]'::jsonb,ARRAY['social'],false,0);
+ IF (f->>'childCount')::int<>1 THEN RAISE EXCEPTION 'Second family failed'; END IF;
+END $$;
+SELECT set_config('request.jwt.claim.sub','qa-admin',false);
+DO $$ DECLARE f jsonb; BEGIN
+ f:=public.member_search('7-9','family',true,0);
+ IF (f->>'total')::int<>1 OR f->'families'->0->>'parentName'<>'虚构家庭甲（已修改）' THEN RAISE EXCEPTION 'Combined filter failed'; END IF;
+ f:=public.member_search('4-6','social',true,0);
+ IF (f->>'total')::int<>0 THEN RAISE EXCEPTION 'Filter AND failed'; END IF;
+ f:=public.member_search(NULL,NULL,NULL,0);
+ IF (f->>'total')::int<>2 THEN RAISE EXCEPTION 'Total families failed'; END IF;
+END $$;
+SELECT set_config('request.jwt.claim.sub','qa-volunteer',false);
+DO $$ BEGIN
+ BEGIN PERFORM public.member_search(NULL,NULL,NULL,0); RAISE EXCEPTION 'Volunteer could search'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.member_get_own(); RAISE EXCEPTION 'Volunteer could read family'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+SELECT set_config('request.jwt.claim.sub','qa-unknown',false);
+DO $$ BEGIN
+ BEGIN PERFORM public.member_get_own(); RAISE EXCEPTION 'Unprovisioned user could read'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.search_children(''); RAISE EXCEPTION 'Unprofiled user could access score roster'; EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'账号尚未激活' THEN RAISE; END IF; END;
+END $$;
+RESET ROLE;
+SET ROLE anon;
+DO $$ BEGIN
+ BEGIN PERFORM public.member_context(); RAISE EXCEPTION 'Anonymous could invoke'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM * FROM public.md_families; RAISE EXCEPTION 'Anonymous raw access'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ IF (SELECT count(*) FROM public.md_public_children)<>1 OR (SELECT count(*) FROM public.md_public_activities)<>1 OR (SELECT count(*) FROM public.md_public_records)<>1 OR (SELECT sum(delta) FROM public.md_public_records)<>3.5 THEN RAISE EXCEPTION 'Public score changed'; END IF;
+END $$;
+RESET ROLE;
+SELECT 'PASS: create two children; edit; optional intent; combined filters; own-family isolation; volunteer, anonymous and unprovisioned denial; historical score unchanged' AS result;
