@@ -17,10 +17,10 @@ DO $$ DECLARE f jsonb; BEGIN
  BEGIN PERFORM public.member_save_own('缺联系','','mall',NULL,NULL, '[]'::jsonb,'{}',NULL,0); RAISE EXCEPTION 'Missing contact accepted'; EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'请输入有效的家长联系方式' THEN RAISE; END IF; END;
  BEGIN PERFORM public.member_save_own('缺孩子','00000000000','mall',NULL,NULL,'[]'::jsonb,'{}',NULL,0); RAISE EXCEPTION 'Missing child accepted'; EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'请至少填写一位孩子的资料' THEN RAISE; END IF; END;
  BEGIN PERFORM public.member_save_own('缺学校','00000000000','mall',NULL,NULL,'[{"name":"虚构儿童","ageBand":"4-6","age":5,"grade":"幼儿园中班"}]'::jsonb,'{}',NULL,0); RAISE EXCEPTION 'Missing school accepted'; EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'请填写孩子就读学校（未入学可填写未入学）' THEN RAISE; END IF; END;
- f:=public.member_save_own('虚构家庭甲','00000000000','mall',NULL,NULL,'[{"name":"测试小禾","ageBand":"4-6","age":5,"grade":"幼儿园中班","school":"演示幼儿园"},{"name":"测试小树","ageBand":"10-12","age":11,"grade":"小学5年级","school":"演示小学"}]'::jsonb,ARRAY['social'],NULL,0);
- IF f->>'parentContact'<>'00000000000' OR f->'children'->0->>'school'<>'演示幼儿园' OR (f->>'childCount')::int<>2 OR f->'psychologyInterest'<>'null'::jsonb THEN RAISE EXCEPTION 'Create failed'; END IF;
- f:=public.member_save_own('虚构家庭甲（已修改）','00000000000','mall',NULL,NULL,'[{"name":"测试小禾","ageBand":"7-9","age":8,"grade":"小学2年级","school":"演示小学"},{"name":"测试小树","ageBand":"10-12","age":11,"grade":"小学5年级","school":"演示小学","diagnosis":"discard-me"}]'::jsonb,ARRAY['social','family'],true,1);
- IF (f->>'revision')::int<>2 OR f->'children'->1 ? 'diagnosis' THEN RAISE EXCEPTION 'Edit/minimization failed'; END IF;
+ f:=public.member_save_own('虚构家庭甲','00000000000','mall',NULL,NULL,'[{"name":"测试小禾","ageBand":"4-6","age":5,"grade":"幼儿园中班","school":"演示幼儿园"},{"name":"测试小树","ageBand":"10-12","age":11,"grade":"小学5年级","school":"演示小学"}]'::jsonb,ARRAY['social','family'],true,0);
+ IF f->>'parentContact'<>'00000000000' OR f->'children'->0->>'school'<>'演示幼儿园' OR (f->>'childCount')::int<>2 OR (f->>'registrationComplete')::boolean IS DISTINCT FROM true OR f ? 'psychologyInterest' OR f ? 'interests' THEN RAISE EXCEPTION 'Create failed'; END IF;
+ f:=public.member_save_own('虚构家庭甲（已修改）','00000000000','mall',NULL,NULL,'[{"name":"测试小禾","ageBand":"7-9","age":8,"grade":"小学2年级","school":"演示小学"},{"name":"测试小树","ageBand":"10-12","age":11,"grade":"小学5年级","school":"演示小学","diagnosis":"discard-me"}]'::jsonb,ARRAY['volunteer'],false,1);
+ IF (f->>'revision')::int<>2 OR f->'children'->1 ? 'diagnosis' OR f ? 'interests' THEN RAISE EXCEPTION 'Edit/minimization failed'; END IF;
  BEGIN PERFORM public.member_save_own('陈旧版本','00000000000','mall',NULL,NULL,'[{"name":"测试小禾","ageBand":"7-9","age":8,"grade":"小学2年级","school":"演示小学"}]'::jsonb,'{}',NULL,1); RAISE EXCEPTION 'Stale write accepted'; EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'档案已在其他页面更新，请刷新后重试' THEN RAISE; END IF; END;
  BEGIN PERFORM public.member_search(NULL,NULL,NULL,0); RAISE EXCEPTION 'Parent could search'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN PERFORM * FROM public.md_families; RAISE EXCEPTION 'Parent could read raw table'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
@@ -40,6 +40,7 @@ DO $$ DECLARE f jsonb; BEGIN
  IF (f->>'total')::int<>0 THEN RAISE EXCEPTION 'Filter AND failed'; END IF;
  f:=public.member_search(NULL,NULL,NULL,0);
  IF (f->>'total')::int<>2 THEN RAISE EXCEPTION 'Total families failed'; END IF;
+ f:=public.member_search(NULL,'volunteer',false,0); IF (f->>'total')::int<>0 THEN RAISE EXCEPTION 'Registration answers overwritten'; END IF;
 END $$;
 SELECT set_config('request.jwt.claim.sub','qa-volunteer',false);
 DO $$ BEGIN
