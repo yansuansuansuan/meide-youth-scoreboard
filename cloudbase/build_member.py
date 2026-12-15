@@ -18,10 +18,11 @@ def build(output, demo=False):
     assert len(data)<original.stat().st_size, 'Optimized mascot must be smaller'
     uri='data:image/webp;base64,'+base64.b64encode(data).decode('ascii')
     source=source.replace('/assets/mascot.png',uri)
-    if demo:
+    if True:
         libs=[ROOT/'node_modules/qrcode-generator/qrcode.js',ROOT/'node_modules/jsqr/dist/jsQR.js']
         scripts=''.join('<script>'+p.read_text(encoding='utf-8').replace('</script','<\\/script')+'</script>\n' for p in libs)
         source=source.replace('<script>',scripts+'<script>',1)
+    if demo:
         source=source.replace('const DEMO = false;','const DEMO = true;')
     Path(output).parent.mkdir(parents=True,exist_ok=True)
     Path(output).write_text(source,encoding='utf-8')
