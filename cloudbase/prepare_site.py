@@ -59,8 +59,10 @@ def main() -> int:
         copied += sum(1 for path in (BUILD / "admin").rglob("*") if path.is_file())
     member_source = ROOT / 'cloudbase' / 'member'
     if member_source.is_dir():
-        shutil.copytree(member_source, BUILD / 'member')
-        copied += sum(1 for path in (BUILD / 'member').rglob('*') if path.is_file())
+        from build_member import build
+        build(BUILD / 'member' / 'index.html', portal='family')
+        build(BUILD / 'member-admin' / 'index.html', portal='staff')
+        copied += 2
     print(BUILD)
     print(f"Prepared {copied} public files in {BUILD}", file=sys.stderr)
     return 0

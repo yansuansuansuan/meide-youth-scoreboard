@@ -63,7 +63,9 @@ jobs:
           node cloudbase/tests/admin-smoke.cjs
 
       - name: Install pinned CloudBase CLI
-        run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+        run: |
+          npm install --no-save --no-package-lock @cloudbase/cli@3.10.0 qrcode-generator@1.4.4 jsqr@1.4.0
+          python -m pip install --quiet Pillow==11.3.0
 
       - name: Authenticate with environment-scoped key
         run: |
@@ -98,7 +100,7 @@ jobs:
           npx --no-install tcb gateway route add -e "$TCB_ENV_ID" -d "$domain" --path /public-api --target 'function:public-api:$DEFAULT' --path-transmission || npx --no-install tcb gateway route list -e "$TCB_ENV_ID" -d "$domain"
 
       - name: Publish static site and admin console
-        run: npx --no-install tcb hosting deploy cloudbase/.site-build . --entry index.html,admin/index.html,member/index.html
+        run: npx --no-install tcb hosting deploy cloudbase/.site-build . --entry index.html,admin/index.html,member/index.html,member-admin/index.html
 
       - name: Verify live site and API
         run: |

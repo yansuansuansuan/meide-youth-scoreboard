@@ -41,6 +41,12 @@ jobs:
           /tmp/member-build-venv/bin/pip install --quiet Pillow==11.3.0
           /tmp/member-build-venv/bin/python cloudbase/build_member.py cloudbase/member-preview-build/member-preview.html --demo
           grep -q 'const DEMO = true;' cloudbase/member-preview-build/member-preview.html
+          /tmp/member-build-venv/bin/python cloudbase/build_member.py /tmp/member-real/member/index.html --portal family
+          /tmp/member-build-venv/bin/python cloudbase/build_member.py /tmp/member-real/member-admin/index.html --portal staff
+          grep -q 'const DEMO = false;' /tmp/member-real/member/index.html
+          grep -q 'const DEMO = false;' /tmp/member-real/member-admin/index.html
+          grep -q 'const PORTAL = "family";' /tmp/member-real/member/index.html
+          grep -q 'const PORTAL = "staff";' /tmp/member-real/member-admin/index.html
       - name: Browser regression test
         run: |
           npx playwright install chromium --with-deps

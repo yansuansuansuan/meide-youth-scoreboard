@@ -6,7 +6,7 @@ from io import BytesIO
 from pathlib import Path
 from PIL import Image
 ROOT=Path(__file__).resolve().parents[1]
-def build(output, demo=False):
+def build(output, demo=False, portal='family'):
     source=(ROOT/'cloudbase/member/index.html').read_text(encoding='utf-8')
     original=ROOT/'assets/mascot.png'
     with Image.open(original) as image:
@@ -22,6 +22,9 @@ def build(output, demo=False):
         libs=[ROOT/'node_modules/qrcode-generator/qrcode.js',ROOT/'node_modules/jsqr/dist/jsQR.js']
         scripts=''.join('<script>'+p.read_text(encoding='utf-8').replace('</script','<\\/script')+'</script>\n' for p in libs)
         source=source.replace('<script>',scripts+'<script>',1)
+    if portal not in ('family','staff'):
+        raise ValueError('Unknown portal')
+    source=source.replace('const PORTAL = "family";',f'const PORTAL = "{portal}";')
     if demo:
         source=source.replace('const DEMO = false;','const DEMO = true;')
     Path(output).parent.mkdir(parents=True,exist_ok=True)
@@ -31,5 +34,6 @@ if __name__=='__main__':
     p=argparse.ArgumentParser()
     p.add_argument('output')
     p.add_argument('--demo',action='store_true')
+    p.add_argument('--portal',choices=['family','staff'],default='family')
     a=p.parse_args()
-    build(a.output,a.demo)
+    build(a.output,a.demo,a.portal)
