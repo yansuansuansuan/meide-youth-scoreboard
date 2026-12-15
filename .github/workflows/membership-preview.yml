@@ -32,6 +32,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "20"
+      - name: Install QR and browser test dependencies
+        run: npm install --no-save --no-package-lock playwright@1.51.1 qrcode-generator@1.4.4 jsqr@1.4.0
       - name: Build synthetic-only preview
         run: |
           mkdir -p cloudbase/member-preview-build
@@ -41,7 +43,6 @@ jobs:
           grep -q 'const DEMO = true;' cloudbase/member-preview-build/member-preview.html
       - name: Browser regression test
         run: |
-          npm install --no-save --no-package-lock playwright@1.51.1
           npx playwright install chromium --with-deps
           node cloudbase/tests/member-browser.cjs
           node cloudbase/tests/admin-smoke.cjs
@@ -56,6 +57,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "20"
+      - name: Install QR dependencies
+        run: npm install --no-save --no-package-lock qrcode-generator@1.4.4 jsqr@1.4.0
       - name: Build optimized preview
         run: |
           python3 -m venv /tmp/member-build-venv
