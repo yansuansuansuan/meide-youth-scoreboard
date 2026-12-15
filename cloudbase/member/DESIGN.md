@@ -69,3 +69,6 @@
 
 ## V24 基础积分规则
 体验版首次建档10分，每场实际到场经管理员批量确认自动10分，同一活动参与者只发一次，临时记录核验关联后到账。首次咨询兑换20分，取消预约释放冻结积分。正式积分账本尚未接入。
+
+## V25 QR format and camera path verification
+Accept both preview 12-hex codes and server 32-hex codes. Browser regression exercises real QR image decoding and a synthetic camera video stream with a 32-hex code. This is not a physical phone camera test or production member lookup. Production volunteer RPC and cross-device end-to-end test remain outstanding.
