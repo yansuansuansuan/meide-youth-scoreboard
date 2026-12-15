@@ -42,7 +42,7 @@ DECLARE c jsonb; BEGIN
  FOR c IN SELECT value FROM jsonb_array_elements(NEW.children) LOOP
   INSERT INTO public.md_member_children(id,owner_uid,member_code) VALUES((c->>'memberId')::uuid,NEW.owner_uid,c->>'memberCode') ON CONFLICT(id) DO NOTHING;
  END LOOP;
- UPDATE public.md_member_children SET active=false WHERE owner_uid=NEW.owner_uid AND active AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(NEW.children) c WHERE (c->>'memberId')::uuid=md_member_children.id);
+ UPDATE public.md_member_children SET active=false WHERE owner_uid=NEW.owner_uid AND active AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(NEW.children) AS item(value) WHERE (item.value->>'memberId')::uuid=md_member_children.id);
  RETURN NEW;
 END $$;
 CREATE TRIGGER md_member_identity_before BEFORE INSERT OR UPDATE OF children ON public.md_families FOR EACH ROW EXECUTE FUNCTION public.md_assign_member_children();
