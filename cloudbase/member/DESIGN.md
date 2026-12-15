@@ -72,3 +72,6 @@
 
 ## V25 QR format and camera path verification
 Accept both preview 12-hex codes and server 32-hex codes. Browser regression exercises real QR image decoding and a synthetic camera video stream with a 32-hex code. This is not a physical phone camera test or production member lookup. Production volunteer RPC and cross-device end-to-end test remain outstanding.
+
+## V26 注册表单排版
+注册/编辑页面卡片统一间距，桌面儿童姓名与出生日期、学校与年级分别严格同一行对齐，说明移至共同区域并降低字重；手机使用全宽单列表单。首次注册添加多名孩子后可删除误添加项。回归测试覆盖 320/390/768/1440 宽度、卡片距离、字段几何对齐与溢出。
