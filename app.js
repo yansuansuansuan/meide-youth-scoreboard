@@ -86,8 +86,8 @@ function pageTitle(label){return `<div class="pub-head"><h1>${label}</h1></div>`
 function rankingPage(kind='total'){
   const isActivity=kind==='activity';
   const activityId=isActivity?state.selectedActivity:null;
-  const rows=totals(activityId);
   const act=byId(state.activities,activityId);
+  const rows=isActivity&&!act?[]:totals(activityId);
 
   const activityLabel=act?`本场上榜 ${rows.length} 人`:'暂无活动';
   return `
@@ -152,9 +152,26 @@ function signupPage(){
     </div>
   </div>`;
 }
+function redrawBoard(){
+  const previous=$('#searchInput'),focus=document.activeElement;
+  const query=previous?.value||'',start=previous?.selectionStart,end=previous?.selectionEnd;
+  const restore=focus===previous?'#searchInput':focus?.id==='actSel'?'#actSel':null;
+  const y=window.scrollY;
+  render({preserveScroll:true});
+  const search=$('#searchInput');
+  if(search&&query){search.value=query;search.dispatchEvent(new Event('input'))}
+  if(restore)$(restore)?.focus({preventScroll:true});
+  if(restore==='#searchInput'&&search&&start!=null)search.setSelectionRange(start,end);
+  window.scrollTo({top:y,behavior:'instant'});
+}
 function bindPage(routeName){
   $$('.nav a').forEach(a=>a.classList.toggle('active',a.getAttribute('href')===`#/${routeName}`));
-  const input=$('#searchInput'); if(input)input.oninput=()=>{
+  const input=$('#searchInput');
+  if(input){
+    input.oncompositionstart=()=>{input.dataset.composing='1'};
+    input.oncompositionend=input.onblur=()=>{delete input.dataset.composing};
+  }
+  if(input)input.oninput=()=>{
     const query=input.value.trim(),rows=$$('.rank-table tbody tr');
     let matches=0;
     for (const tr of rows){const match=tr.dataset.name.includes(query);tr.style.display=match?'':'none';if(match)matches++}
@@ -162,7 +179,7 @@ function bindPage(routeName){
     $('.podium').hidden=!!query;
     $('.table-wrap').hidden=rows.length>0&&!matches;
   }
-  const sel=$('#actSel'); if(sel){sel.onchange=()=>{state.selectedActivity=sel.value; render({preserveScroll:true});$('#actSel')?.focus({preventScroll:true})}}
+  const sel=$('#actSel'); if(sel){sel.onchange=()=>{state.selectedActivity=sel.value;redrawBoard()}}
   $$('[data-copy]').forEach(b=>b.onclick=async()=>{try{await navigator.clipboard.writeText(b.dataset.copy);toast('链接已复制')}catch(e){toast('复制失败，请手动复制')}})
 }
 const currentRoute=()=>(location.hash||'#/home').replace(/^#\//,'');
@@ -186,19 +203,13 @@ async function refreshCloudIfChanged(){
   if(!['total','activity'].includes(route)) return;
   try {
     const data=await window.MeideCloud.loadPublic({preferLive:true,timeoutMs:4500});
+    if(currentRoute()!==route||document.visibilityState!=='visible')return;
     const previous=JSON.stringify([state.children,state.activities,state.ledger,state.dataSource,state.lastSyncedAt]);
     if(state.read.live==='ready'&&JSON.stringify([data.children,data.activities,data.ledger,data.source,data.updatedAt])===previous)return;
-    const y=window.scrollY, query=$('#searchInput')?.value||'';
-    state.read.live='ready';state.children=data.children;
-    state.activities=data.activities;
-    state.ledger=data.ledger;
-    state.dataSource=data.source||"live";
-    state.lastSyncedAt=data.updatedAt||null;
-    if(!state.activities.some(a=>a.id===state.selectedActivity))state.selectedActivity=state.activities[0]?.id||null;
-    render();
-    const search=$('#searchInput');
-    if(search&&query){search.value=query;search.dispatchEvent(new Event('input'));}
-    window.scrollTo(0,y);
+    // A background refresh must never interrupt typing (including Chinese IME).
+    if(document.activeElement?.matches('#searchInput[data-composing]')||(CSS.supports('selector(:open)')&&document.activeElement?.matches('#actSel:open')))return;
+    state.read.live='ready';assignLive(data);
+    redrawBoard();
   }catch(e){console.warn('云端积分刷新失败',e);}
 }
 document.addEventListener('DOMContentLoaded', async()=>{
