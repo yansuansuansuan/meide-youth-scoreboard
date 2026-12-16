@@ -68,7 +68,13 @@ async function request(path,params,signin=false){
       headers:{'Content-Type':'application/json','Authorization':'Bearer '+(signin?PUBLISHABLE_KEY:token)},body:JSON.stringify(params)});
     const result=await r.json().catch(()=>null);
     if(!signin&&r.status===401){logout();throw new UserError('登录已过期，请重新登录。')}
-    if(!r.ok||!result){
+    if(!r.ok||!result||(signin&&result.error_code)){
+      if(signin&&path.startsWith('/auth/v1/')){
+        if(r.status===429)throw new UserError('请求太频繁，请稍后再试。');
+        if(path==='/auth/v1/verification')throw new UserError('暂时无法发送验证码，请稍后重试或使用已有账号登录。');
+        if(path.endsWith('/verify'))throw new UserError('验证码有误或已过期，请重新输入或获取新验证码。');
+        throw new UserError('未能完成邮箱验证，请重新获取验证码或联系活动工作人员。');
+      }
       if(signin)throw new UserError('登录失败，请检查用户名和密码。');
       const message=String(result?.message||'');
       if(/^[\u4e00-\u9fff，。、；：！【】（）/＋\-0-9\s]{2,85}$/.test(message))throw new UserError(message);
@@ -108,6 +114,54 @@ async function enter(){
   $('tools').replaceChildren(button('刷新',async()=>{if(!app.querySelector('form[data-dirty]')||confirm('放弃未保存的修改并刷新？'))await loadPortal()},'link'),button('退出',logout,'link'));
   try{await loadPortal()}catch(e){if(!token)throw e;showReload('当前无法读取资料，请稍后重新加载。');throw e}
 }
+// CloudBase Auth v3: same endpoints/parameters as signInWithOtp with shouldCreateUser.
+function emailRegistration(){
+  const email=input('email','',{id:'email',required:true,autocomplete:'email',autocapitalize:'none',spellcheck:false,maxLength:254,placeholder:'name@example.com'});
+  const code=input('text','',{id:'otp',required:true,autocomplete:'one-time-code',inputMode:'numeric',pattern:'[0-9]{6}',maxLength:6,placeholder:'6 位数字'});
+  const formBody=stack();
+  let challenge, nextSendAt=0;
+  function start(){
+    challenge=null;code.value='';email.readOnly=false;
+    formBody.replaceChildren(field('家长邮箱',email),submit('获取验证码'),hint('首次验证将创建家庭账号。下次用同一邮箱登录，即可查看孩子资料。'));
+  }
+  async function send(){
+    if(Date.now()<nextSendAt)throw new UserError('请稍后再获取验证码。');
+    const address=email.value.trim();
+    const info=await request('/auth/v1/verification',{email:address,usage:'email'},true);
+    if(!info.verification_id)throw new UserError('暂时无法发送验证码，请稍后再试。');
+    challenge={id:info.verification_id,existing:info.is_user===true,address};
+    nextSendAt=Date.now()+60000;
+    email.value=address;email.readOnly=true;code.value='';
+    const resend=button('重新发送',send,'link');
+    const change=button('更换邮箱',()=>{start();email.focus()},'link');
+    formBody.replaceChildren(field('家长邮箱',email),field('邮箱验证码',code),hint('验证码已发送，请查收邮件。'),submit('验证并继续'),line(change,resend));
+    function tick(){
+      if(!resend.isConnected)return;
+      const remaining=Math.ceil((nextSendAt-Date.now())/1000);
+      resend.disabled=remaining>0;
+      resend.textContent=remaining>0?remaining+' 秒后重发':'重新发送';
+      if(remaining>0)setTimeout(tick,1000);
+    }
+    tick();code.focus();
+  }
+  start();
+  return form(async()=>{
+    if(!challenge){await send();return}
+    const {id,address,existing}=challenge;
+    const verification_code=code.value.trim();
+    const {verification_token}=await request('/auth/v1/verification/verify',{verification_id:id,verification_code},true);
+    if(!verification_token)throw new UserError('验证码无效，请重新获取。');
+    try{
+      const auth=existing?await request('/auth/v1/signin',{username:address,verification_token},true)
+        :await request('/auth/v1/signup',{email:address,verification_token,verification_code},true);
+      const access=auth.access_token||auth.data?.session?.access_token;
+      if(!access)throw new UserError('未能完成验证，请重新获取验证码。');
+      token=access;
+      try{await rpc('member_register_self');await enter()}
+      catch(e){if(!sessionStorage.getItem(sessionKey))token='';throw e}
+    }finally{start()}
+  },formBody);
+}
 function login(){
   const joining=PORTAL==='family'&&new URLSearchParams(location.search).get('join')==='1';
   const user=input('text','',{required:true,autocomplete:'username',maxLength:100,autocapitalize:'none',id:'username'});
@@ -119,9 +173,9 @@ function login(){
     const j=await request('/auth/v2/signin/username',{username:user.value.trim(),password:pass.value},true);
     pass.value='';token=j.access_token||j.data?.session?.access_token;
     if(!token)throw new UserError('登录失败，请检查账号。');await enter();
-  },field('用户名',user),field('密码',pass),submit('登录'),hint(joining?'请先向活动工作人员领取家长账号。首次登录后，按提示填写家长信息和孩子资料。':'请使用已开通的账号。忘记密码请联系活动工作人员。'));
-  const registerLink=PORTAL==='family'?Object.assign(node('a','family-register-link',joining?'已有家庭档案？返回登录':'第一次参加？注册家庭'),{href:joining?'/member/':'/member/?join=1'}):null;
-  app.replaceChildren(box('login enter',box('welcome',img,title(joining?'注册家庭':info[0]),hint(joining?'首次建档，一个账号可以关联多个孩子。':info[1])),panel(h(joining?'用家长账号开始建档':portals[PORTAL][0]+'登录'),f,registerLink,nav)));
+  },field('用户名',user),field('密码',pass),submit('登录'),hint('忘记密码请联系活动工作人员。'));
+  const registerLink=PORTAL==='family'?Object.assign(node('a','family-register-link',joining?'已有用户名？使用密码登录':'邮箱登录 / 注册家庭'),{href:joining?'/member/':'/member/?join=1'}):null;
+  app.replaceChildren(box('login enter',box('welcome',img,title(joining?'注册家庭':info[0]),hint(joining?'一个家庭账号，可以关联多个孩子。':info[1])),panel(h(joining?'用邮箱登录或注册':portals[PORTAL][0]+'登录'),joining?emailRegistration():f,registerLink,nav)));
 }
 function boot(){
   window.addEventListener('pagehide',()=>stopMedia());
