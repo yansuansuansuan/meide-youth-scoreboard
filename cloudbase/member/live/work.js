@@ -62,9 +62,9 @@ async function workspace(){
   }
 }
 async function directory(slot){
-  const query=input('search',filters.query,{maxLength:80,placeholder:'姓名、学校、年级或会员编号'});
-  const age=select(ages,filters.ageBand,'全部年龄'),interest=select(services,filters.interest,'全部活动');
-  const psych=select({yes:'愿意联系',no:'不需要'},filters.psych,'全部意向'),tag=select(tagOptions,filters.tag,'全部标签');
+  const query=input('search',filters.query,{maxLength:80,placeholder:'家长或孩子姓名、电话、学校、会员编号'});
+  const age=select(ages,filters.ageBand,'全部年龄'),interest=select(services,filters.interest,'不限意向');
+  const psych=select({yes:'同意咨询联系',no:'明确不需要',unset:'未填写'},filters.psych,'全部意向'),tag=select(tagOptions,filters.tag,'全部标签');
   const results=panel(hint('正在读取家庭档案…'));
   const dateRange=select({week:'近 7 天',month:'近 30 天',calendar:'本月',custom:'自定义日期'},filters.range||'','不限日期');
   const from=input('date',filters.from||'',{max:chinaToday()}),to=input('date',filters.to||'',{max:chinaToday()});
@@ -72,9 +72,19 @@ async function directory(slot){
   dateFields.hidden=dateRange.value!=='custom';
   dateRange.onchange=()=>{dateFields.hidden=dateRange.value!=='custom'};
   const grade=select(grades,filters.grade,'全部年级'),source=select(sourceOptions,filters.source,'全部来源');
-  const sort=select({updated:'最近更新',newest:'最近注册',oldest:'最早注册'},filters.sort||'updated',null);
-  const advanced=node('details','',node('summary','','更多筛选'),box('two',field('儿童标签',tag),field('孩子年龄段',age),field('孩子年级',grade),field('注册来源',source),field('服务意向',interest),field('咨询联系意向',psych)));
-  advanced.open=!!(filters.ageBand||filters.grade||filters.source||filters.interest||filters.tag||filters.psych);
+  const school=input('text',filters.school||'',{maxLength:80,placeholder:'输入学校全名或简称'});
+  const activity=select((data.events||[]).filter(e=>e.date<=chinaToday()).map(e=>[e.id,eventLabel(e)]),filters.activityId,'不限场次');
+  const participation=select({none:'暂无到场记录',any:'到场至少 1 场',once:'只到场 1 场',repeat:'到场 2 场及以上'},filters.participation,'不限次数');
+  const recency=select({month:'近 30 天',quarter:'近 90 天'},filters.recency,'不限时间');
+  const support=select({article:supportFormats.article,workshop:supportFormats.workshop,private:supportFormats.private},filters.supportFormat,'不限方式');
+  const sort=select({updated:'最近更新',newest:'最近注册',oldest:'最早注册',recentActivity:'最近到场'},filters.sort||'updated',null);
+  const advanced=node('details','',node('summary','','更多筛选'),box('stack',
+    sub('孩子与来源'),box('two',field('学校',school),field('孩子年级',grade),field('孩子年龄段',age),field('注册来源',source)),
+    sub('活动参与'),box('two',field('孩子到场场次',activity),field('家庭到场次数',participation),field('家庭最近到场',recency),field('儿童标签',tag)),
+    sub('家长填写的意向'),box('two',field('服务意向',interest),field('咨询联系意向',psych),field('希望的支持方式',support)),
+    hint('组合条件需同时满足。学校、年级、标签和指定场次匹配同一个孩子；家庭到场次数按场次去重。')
+  ));
+  advanced.open=!!(filters.ageBand||filters.grade||filters.source||filters.interest||filters.tag||filters.psych||filters.school||filters.activityId||filters.participation||filters.recency||filters.supportFormat);
   function shiftDate(iso,days){const d=new Date(iso+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10)}
   const search=form(async()=>{
     const today=chinaToday(),range=dateRange.value;
@@ -82,20 +92,26 @@ async function directory(slot){
     const end=range==='custom'?to.value:range?today:'';
     if(range==='custom'&&!start&&!end){from.focus();throw new UserError('请选择至少一个注册日期。')}
     if(start&&end&&start>end){to.focus();throw new UserError('注册起始日期不能晚于截止日期。')}
-    filters={query:query.value.trim(),ageBand:age.value,grade:grade.value,source:source.value,interest:interest.value,tag:tag.value,psych:psych.value,range,from:start,to:end,sort:sort.value};
+    if(participation.value==='none'&&(activity.value||recency.value)){participation.focus();throw new UserError('没有到场记录的家庭不能同时按到场场次或时间筛选。')}
+    if(['no','unset'].includes(psych.value)&&support.value){support.focus();throw new UserError('支持方式仅适用于同意咨询联系的家庭。')}
+    filters={school:school.value.trim(),activityId:activity.value,participation:participation.value,recency:recency.value,supportFormat:support.value,query:query.value.trim(),ageBand:age.value,grade:grade.value,source:source.value,interest:interest.value,tag:tag.value,psych:psych.value,range,from:start,to:end,sort:sort.value};
     page=0;await fetchPage(0);results.scrollIntoView({block:'nearest',behavior:reduced()?'instant':'smooth'})
   },field('搜索',query),box('two',field('注册日期',dateRange),field('排列顺序',sort)),dateFields,advanced,
     actions(button('重置',()=>{page=0;filters={};return workspace()},'link'),submit('查找家庭')));
-  const findPanel=panel(h('查找家庭'),search);findPanel.classList.add('search-panel');
+  const findPanel=panel(box('panel-toolbar',h('查找家庭')),search);findPanel.classList.add('search-panel');
   results.classList.add('result-panel');results.setAttribute('aria-live','polite');slot.append(findPanel,results);
   async function fetchPage(i){
-    const res=await work('directory',{ageBand:filters.ageBand||null,grade:filters.grade||null,source:filters.source||null,interest:filters.interest||null,
-      psychology:tri(filters.psych||''),offset:i*50,query:filters.query||'',tag:filters.tag||'',registeredFrom:filters.from||null,registeredTo:filters.to||null,sort:filters.sort||'updated'});
+    const res=await work('directory',{school:filters.school||null,activityId:filters.activityId||null,participation:filters.participation||null,supportFormat:filters.supportFormat||null,
+      activeSince:filters.recency?shiftDate(chinaToday(),filters.recency==='month'?-29:-89):null,ageBand:filters.ageBand||null,grade:filters.grade||null,source:filters.source||null,interest:filters.interest||null,
+      psychology:filters.psych==='unset'?null:tri(filters.psych||''),psychologyUnset:filters.psych==='unset',offset:i*50,query:filters.query||'',tag:filters.tag||'',registeredFrom:filters.from||null,registeredTo:filters.to||null,sort:filters.sort||'updated'});
     page=i;
     const prev=button('上一页',()=>fetchPage(page-1)),next=button('下一页',()=>fetchPage(page+1));
     prev.disabled=page===0;next.disabled=(page+1)*50>=res.total;
     results.replaceChildren(line(h('家庭名册'),hint(res.total+' 户')),list(res.families.map(f=>
-      button(compact(sub(f.parentName),hint(f.children.map(c=>c.name+' · '+c.grade).join('　')),f.registeredDate?hint('注册于 '+f.registeredDate):null),()=>familyDetail(f),'rowbutton')),'没有符合条件的家庭。'),
+      button(compact(sub(f.parentName),hint(f.children.map(c=>[c.name,c.grade,c.school].filter(Boolean).join(' · ')).join('　')),hint([
+        f.registeredDate?'注册 '+f.registeredDate:null,sourceOptions[f.source],f.activityCount?'到场 '+f.activityCount+' 场 · 最近 '+f.lastActivityDate:'暂无到场记录',
+        ...(f.interests||[]).map(k=>services[k])
+      ].filter(Boolean).join(' · '))),()=>familyDetail(f),'rowbutton')),'没有符合条件的家庭。'),
       res.total>50?line(prev,hint('第 '+(page+1)+' 页'),next):'');
   }
   await fetchPage(page);
@@ -132,7 +148,7 @@ function review(slot){
   panel(h('儿童积分预约'),requests(data.requests,'resolve')),panel(h('志愿者兑换'),requests(data.volunteerRequests,'vol_resolve')));
 }
 function requests(rows,action){
-  return list((rows||[]).map(r=>box('tray stack',sub((r.username||r.name)+' · '+r.item),hint([r.cost+' 积分',localTime(r.at),status(r.status)].join(' · ')),
+  return list((rows||[]).map(r=>box('tray management-row',compact(box('record-heading',sub((r.username||r.name)+' · '+r.item),node('span','role-chip',status(r.status))),hint([r.cost+' 积分',localTime(r.at)].join(' · '))),
     action&&r.status==='pending'?actions(confirmAction('取消并退回',action,{requestId:r.id,status:'cancelled'},'danger'),confirmAction('确认完成',action,{requestId:r.id,status:'completed'})):null)));
 }
 function volunteerProfile(slot){
@@ -141,21 +157,22 @@ function volunteerProfile(slot){
     .sort((a,b)=>a.date.localeCompare(b.date)||String(a.startTime||'99:99').localeCompare(String(b.startTime||'99:99')));
   const metrics=box('vol-profile-metrics',compact(hint('可用积分'),node('strong','big',String(data.volunteerPoints??0))),
     compact(hint('已参加活动'),node('strong','big',String(history.length))));
-  const points=panel(compact(eyebrow('志愿服务'),h(data.volunteerName?'你好，'+data.volunteerName:'我的服务记录')),metrics,
-    button('查看积分明细',()=>{tab='wallet';return workspace()},'link'));
+  const points=panel(box('panel-toolbar',compact(eyebrow('志愿服务'),h(data.volunteerName?'你好，'+data.volunteerName:'我的服务记录')),
+    button('查看积分明细',()=>{tab='wallet';return workspace()},'link')),metrics);
   points.classList.add('vol-profile-hero');
-  const records=panel(h('我参加的活动'),list(history.map(e=>box('vol-profile-row',compact(sub(e.title),hint(eventLabel(e,false)),
-    hint([roles[e.role],e.group].filter(Boolean).join(' · '))),node('strong','num',String(e.points??0)+' 分'))),'还没有已确认的服务记录。'));
+  const records=panel(h('我参加的活动'),list(history.map(e=>box('vol-profile-row',compact(box('record-heading',sub(e.title),
+    node('span','role-chip',[roles[e.role],e.group].filter(Boolean).join(' · '))),hint(eventLabel(e,false))),node('strong','num',String(e.points??0)+' 分'))),'还没有已确认的服务记录。'));
   const next=upcoming[0];
-  const upcomingPanel=next?panel(eyebrow('下一场已安排活动'),h(next.title),hint(eventLabel(next,false)),
-    button('进入现场工作',()=>{eventId=next.id;section='roster';tab='events';return workspace()},'')):
+  const upcomingPanel=next?panel(compact(eyebrow('下一场已安排活动'),box('record-heading',h(next.title),node('span','role-chip',roles[next.role]||'')),hint(eventLabel(next,false))),
+    box('upcoming-actions',button('进入现场工作',()=>{eventId=next.id;section='roster';tab='events';return workspace()},''))):
     panel(h('近期安排'),hint('接到新安排后，会显示在这里。'),(data.events||[]).some(e=>!e.closed)?button('查看现场工作',()=>{tab='events';return workspace()},'sub'):null);
+  upcomingPanel.classList.add('vol-profile-next');
   slot.append(box('vol-profile-grid',points,upcomingPanel),records);
 }
 function wallet(slot){
   const item=need(),cost=number();
-  slot.append(panel(h('可用积分'),node('strong','big',data.volunteerPoints),button('申请兑换',()=>sheet('申请兑换',hint('与管理员核实奖品和所需积分，申请后等待审核。'),
-    form(()=>update('vol_redeem',{cost:+cost.value,item:item.value.trim()}),field('奖品',item),field('积分',cost),submit('提交申请')))),requests(data.volunteerRequests)),panel(h('积分流水'),ledger(data.volunteerLedger)));
+  slot.append(panel(box('panel-toolbar',compact(hint('可用积分'),node('strong','big',data.volunteerPoints)),button('申请兑换',()=>sheet('申请兑换',hint('与管理员核实奖品和所需积分，申请后等待审核。'),
+    form(()=>update('vol_redeem',{cost:+cost.value,item:item.value.trim()}),field('奖品',item),field('积分',cost),submit('提交申请'))))),requests(data.volunteerRequests)),panel(h('积分流水'),ledger(data.volunteerLedger)));
 }
 function eventClock(e){
   return [e.startTime,e.endTime].filter(Boolean).join('–');
@@ -283,8 +300,8 @@ function team(slot,e){
   role.onchange=()=>{groupLabel.hidden=role.value!=='lead';group.required=!groupLabel.hidden};
   if(!e.closed)slot.append(panel(h('安排岗位'),hint('每人每场一个岗位。确认服务前，可输入同一用户名重新安排。'),form(()=>update('assign',{eventId,username:user.value.trim(),role:role.value,group:role.value==='lead'?group.value:null}),
     box('three assignment-inputs',field('志愿者用户名',user),field('岗位',role),groupLabel),actions(submit('保存安排')))));
-  slot.append(panel(h('本场志愿者'),list(e.assignments.map(v=>box('stack tray',line(sub(v.username),hint(roles[v.role]+' '+(v.group||''))),
-    hint((v.confirmed?'已确认':'待确认')+' · 本场 '+v.points+' 积分 · 余额 '+v.balance),
+  slot.append(panel(h('本场志愿者'),list(e.assignments.map(v=>box('tray management-row',compact(box('record-heading',sub(v.username),node('span','role-chip',roles[v.role]+' '+(v.group||''))),
+    hint((v.confirmed?'已确认':'待确认')+' · 本场 '+v.points+' 积分 · 余额 '+v.balance)),
     actions(!v.confirmed?confirmAction('确认服务','confirm_service',{eventId,username:v.username}):null,
       confirmAction('撤销访问','assign',{eventId,username:v.username,role:'remove'},'danger','撤销 '+v.username+' 对本场活动的访问？已有服务记录将保留。'),
       button('积分调整',()=>pointsDialog(e,v),'link')))))));
