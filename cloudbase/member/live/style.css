@@ -236,3 +236,13 @@ main.family:has(.login){max-width:1000px}
  .event-choose:focus-within{outline:3px solid Highlight}.tabs button[aria-pressed=true]{outline:2px solid Highlight}.tabs .tab-slide{display:none}
 }
 
+
+.vol-profile-grid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:18px;align-items:stretch}
+.vol-profile-hero{background:radial-gradient(ellipse at 98% 16%,#3f7558 0,transparent 64%),#113e33;color:#fff}
+.vol-profile-hero h2,.vol-profile-hero .big{color:#fff}.vol-profile-hero .eyebrow{color:#d9f3a5}
+.vol-profile-hero .muted{color:#d6e8de}.vol-profile-hero .link{color:#fff;justify-self:start;padding-inline:0;text-align:left}
+.vol-profile-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:4px}
+.vol-profile-metrics>div+div{border-left:1px solid #ffffff35;padding-left:15px}
+.vol-profile-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:center;padding:14px 0}
+.vol-profile-row+.vol-profile-row{border-top:1px solid var(--line)}
+@media(max-width:680px){.vol-profile-grid{grid-template-columns:1fr;gap:12px}.vol-profile-row{gap:10px}}
