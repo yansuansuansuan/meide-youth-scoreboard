@@ -19,3 +19,20 @@
 }
 @keyframes menu-show{from{opacity:0;transform:translateY(-5px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.nav,.nav a,.btn,.home-card{animation:none!important;transition:none!important;transform:none!important}}
+/* Public experience keeps the institution's original illustrations and offers readable HTML actions. */
+.home-hero{background:linear-gradient(180deg,#eef7f4,#fbfdf9 54%,#f6f8f4);padding-bottom:clamp(36px,7vw,88px)}
+.home-inner{width:min(1120px,calc(100% - 36px))}
+.home-feature{position:relative;z-index:1;margin:clamp(12px,4vw,42px) auto 20px;padding:clamp(22px,5vw,46px);border:1px solid #dce9dc;border-radius:clamp(20px,4vw,34px);background:radial-gradient(ellipse at 90% 100%,#e4f0dd 0,transparent 58%),#fcfefb;box-shadow:0 14px 42px #21492d0a;text-align:start;display:grid;grid-template-columns:minmax(0,1fr) minmax(12rem,auto);gap:24px;align-items:center;color:#1d3b2b}
+.home-feature h1{margin:0;font-size:clamp(28px,4vw,46px);line-height:1.12;letter-spacing:-.047em;text-wrap:balance}
+.home-overline{margin:0 0 7px;color:#286443;font-size:14px;font-weight:700}.home-sub{margin:10px 0 0;color:#445f50;font-size:16px}
+.home-actions{display:grid;grid-template-columns:1fr;gap:10px}
+.home-actions .btn,.public-status .btn,.signup-page .link-row .btn{min-height:46px;display:inline-flex;align-items:center;justify-content:center;text-align:center;line-height:1.35}
+.home-actions .btn-primary,.public-status .btn-primary{background:#286344;color:white;border-color:#286344}
+.home-actions .btn-ghost,.public-status .btn-ghost{background:#edf5ec;color:#265037;border-color:#d8e7d7}
+.home-cards{max-width:1120px;gap:clamp(10px,2vw,20px)}
+.home-card{border:1px solid #e2ebe0;box-shadow:0 7px 20px #3148310b;padding:clamp(8px,1.3vw,14px)}
+.home-card:hover{box-shadow:0 12px 26px #31483118}
+.public-status{padding:clamp(28px,8vw,80px) 0;max-width:690px;color:#274434}
+.public-status .link-row{display:flex;gap:10px;flex-wrap:wrap}
+@media(max-width:650px){.home-feature{grid-template-columns:1fr;gap:18px}.home-actions{grid-template-columns:repeat(2,minmax(0,1fr))}.home-actions .btn{padding:11px 7px}.signup-page .link-row .btn{flex:1 1 10rem}}
+@media(max-width:330px){.home-actions{grid-template-columns:1fr}}
