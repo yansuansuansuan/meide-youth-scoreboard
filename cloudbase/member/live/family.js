@@ -91,7 +91,7 @@ function linkRecord(c){
     form(()=>{
       const normalized=code.value.normalize('NFKC').replace(/\s+/g,'').toUpperCase();
       if(!/^T-[0-9A-F]{32}$/.test(normalized))throw new UserError('请粘贴完整的临时编号。');
-      return update('link',{memberId:c.memberId,code:normalized},'已提交，等工作人员核验');
+      return update('link',{memberId:c.memberId,code:normalized},'已提交，核对后会补上这场活动记录');
     },field('临时编号',code),submit('提交给工作人员')),
     claims.length?compact(sub('申请进度'),list(claims.map(l=>row(l.title,l.temporaryName,status(l.status))))):null);
 }
@@ -109,7 +109,7 @@ function radar(reports){
   return {svg,scores};
 }
 function growth(c,reports,scores){
-  sheet(c.name+'的成长画像',radar(reports).svg,hint('六项均从 50 起步。只累加已发布的观察记录，未观察不计分。成长值不是排名。'),
+  sheet(c.name+'的成长画像',radar(reports).svg,hint('这里记录孩子在活动中的表现变化，不用于排名。'),
     ...ratingDimensions.map(([k,label,help],i)=>row(label,help,compact(node('strong','num',scores[i]),hint('最新 +'+(reports[0]?.scores?.[k]||0))))));
 }
 function reportView(r){
@@ -118,10 +118,18 @@ function reportView(r){
 }
 function parentActivities(c,d){
   const acts=d?.activities||[];
-  sheet('活动与照片',hint('按场次授权志愿者上传照片。仅审核通过的照片在此展示。撤回后本场已上传的照片将被删除。'),
-    list(acts.map(a=>box('stack tray',sub(a.title),hint([a.date,[a.startTime,a.endTime].filter(Boolean).join('–'),a.venue].filter(Boolean).join(' · ')),
-      button(a.consent?'撤回照片授权':'允许本场活动上传照片',()=>{if(confirm(a.consent?'撤回授权并删除本场已上传的照片？':'同意本场活动的照片授权？'))return update('consent',{eventId:a.eventId,memberId:c.memberId,consent:!a.consent})},a.consent?'sub':''),
-      box('two',(a.photos||[]).filter(p=>['approved','normal','select'].includes(p.status)).map((p,i)=>button('照片 '+(i+1),()=>viewPhoto(p,()=>parentActivities(c,d))))))),'还没有确认到场的活动。'));
+  if(!acts.length){
+    sheet('活动与照片',box('stack family-status-note',sub('还没有活动记录'),hint('孩子参加活动后，可以在这里回看。')));
+    return;
+  }
+  sheet('活动与照片',list(acts.map(a=>{
+    const photos=(a.photos||[]).filter(p=>['approved','normal','select'].includes(p.status));
+    const ask=a.consent?'撤回后，你将看不到这场活动的照片。确定撤回？':'允许工作人员拍摄并在家庭账号里展示这场活动中孩子的照片？你可以随时撤回。';
+    return box('stack tray',compact(sub(a.title),hint([a.date,[a.startTime,a.endTime].filter(Boolean).join('–'),a.venue].filter(Boolean).join(' · '))),
+      photos.length?box('two',photos.map((p,i)=>button('查看照片 '+(i+1),()=>viewPhoto(p,()=>parentActivities(c,d))))):
+        hint(a.consent?'照片准备好后会在这里显示。':'你可以选择是否接收本场活动的照片。'),
+      button(a.consent?'撤回照片授权':'允许接收本场照片',()=>{if(confirm(ask))return update('consent',{eventId:a.eventId,memberId:c.memberId,consent:!a.consent},a.consent?'已撤回照片授权':'已允许接收本场照片')},'sub'));
+  })));
 }
 function redeem(c,d){
   const pending=(d.requests||[]).some(r=>r.status==='pending'||r.status==='completed');
