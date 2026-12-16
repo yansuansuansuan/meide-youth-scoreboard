@@ -1,4 +1,4 @@
-const state={children:[],activities:[],ledger:[],gallery:[],settings:{},selectedActivity:null,selectedChild:null,profileDraft:'',profileSearched:false,profileError:''};
+const state={children:[],activities:[],ledger:[],gallery:[],settings:{},selectedActivity:null,selectedChild:null,profileDraft:'',profileSearched:false,profileError:'',read:{live:'loading',gallery:'loading',settings:'loading'}};
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const fmtDate=v=>{if(!v) return ''; const d=new Date(v+'T00:00:00'); return isNaN(d)?v:`${d.getFullYear()}.${String(d.getMonth()+1).padStart(2,'0')}.${String(d.getDate()).padStart(2,'0')}`};
@@ -7,19 +7,25 @@ const avatarOf=c=>c.avatar||AVATARS[Math.abs(hashCode(c.id||c.name))%AVATARS.len
 const hashCode=s=>[...String(s)].reduce((a,c)=>((a<<5)-a)+c.charCodeAt(0)|0,0);
 const byId=(arr,id)=>arr.find(x=>x.id===id);
 function toast(msg){const t=$('#toast'); t.textContent=msg; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),1600)}
-async function loadData(){
-  // 实际积分以云端数据库为准，不回退到旧的 JSON。
-  if(!window.MeideCloud?.configured())throw new Error('积分服务尚未配置');
-  const [live,gallery,settings]=await Promise.all([
-    window.MeideCloud.loadPublic(),
-    fetch('data/gallery.json').then(r=>{if(!r.ok)throw Error('活动相册加载失败');return r.json()}),
-    fetch('data/settings.json').then(r=>{if(!r.ok)throw Error('网站配置加载失败');return r.json()})
-  ]);
-  state.children=live.children; state.activities=live.activities; state.ledger=live.ledger;
-  state.gallery=gallery; state.settings=settings;
-  state.dataSource=live.source||'live'; state.lastSyncedAt=live.updatedAt||null;
+function sourceJSON(url){
+  return fetch(url).then(r=>{if(!r.ok)throw Error('无法读取'+url);return r.json()});
+}
+function assignLive(live){
+  state.children=live.children;state.activities=live.activities;state.ledger=live.ledger;
+  state.dataSource=live.source||'live';state.lastSyncedAt=live.updatedAt||null;
   if(!state.activities.some(a=>a.id===state.selectedActivity))state.selectedActivity=state.activities[0]?.id||null;
-  if(!state.children.some(c=>c.id===state.selectedChild && c.active!==false && (c.participant_type||'child')==='child'))state.selectedChild=null;
+  if(!state.children.some(c=>c.id===state.selectedChild&&c.active!==false&&(c.participant_type||'child')==='child'))state.selectedChild=null;
+}
+async function loadData(){
+  const entries={
+    live:()=>{if(!window.MeideCloud?.configured())throw Error('积分服务尚未配置');return window.MeideCloud.loadPublic()},
+    gallery:()=>sourceJSON('data/gallery.json'),settings:()=>sourceJSON('data/settings.json')
+  };
+  await Promise.all(Object.entries(entries).map(async ([key,get])=>{
+    try {const value=await get();if(key==='live')assignLive(value);else state[key]=value;state.read[key]='ready'}
+    catch(e){state.read[key]='error';console.warn('美德少年数据暂时无法读取',key,e)}
+    if(requiredSource(currentRoute())===key)render({preserveScroll:true});
+  }));
 }
 
 const displayScore=x=>String(Number(Number(x).toFixed(2)));
@@ -44,7 +50,11 @@ function homePage(){return `
     <img class="banner-mobile" src="assets/home_head.jpg" alt="美德少年成长计划">
   </div>
   <div class="home-inner">
-    <div class="home-cards">
+    <div class="home-feature">
+      <div><p class="home-overline">美德少年成长计划</p><h1>让每一次参与，都有迹可循。</h1><p class="home-sub">从报名、参加活动，到查看公益积分和成长记录。</p></div>
+      <div class="home-actions" aria-label="常用入口"><a class="btn btn-primary" href="#/signup">查看活动与报名</a><a class="btn btn-ghost" href="#/total">查看成长积分</a></div>
+    </div>
+    <div class="home-cards" aria-label="更多活动与成长入口">
       <a class="home-card" href="#/total"><img src="assets/card_total.jpg" alt="查看总榜"></a>
       <a class="home-card" href="#/activity"><img src="assets/card_activity.jpg" alt="查看活动榜"></a>
       <a class="home-card" href="#/signup"><img src="assets/card_signup.jpg" alt="报名入口"></a>
@@ -71,7 +81,7 @@ function rankingPage(kind='total'){
     <div class="ranking-bg">
       <div class="ranking-card">
         <div class="ranking-toolbar-top ${isActivity?'activity':''}">
-          ${isActivity?`<select id="actSel" class="select activity-select">${state.activities.map(a=>`<option value="${a.id}" ${a.id===activityId?'selected':''}>${esc((fmtDate(a.date)||'日期待补')+' '+a.title)}</option>`).join('')}</select>`:''}
+          ${isActivity?`<select id="actSel" class="select activity-select" aria-label="选择活动榜">${state.activities.map(a=>`<option value="${a.id}" ${a.id===activityId?'selected':''}>${esc((fmtDate(a.date)||'日期待补')+' '+a.title)}</option>`).join('')}</select>`:''}
           ${isActivity?`<div class="activity-meta-line">${esc(activityLabel)}</div>`:`<div class="activity-meta-line total-meta-line">汇总全部已确认活动积分，与活动榜自动同步</div>`}
         </div>
         ${podiumHtml(rows.slice(0,3))}
@@ -178,7 +188,20 @@ function bindPage(routeName){
   }
   $$('[data-copy]').forEach(b=>b.onclick=async()=>{try{await navigator.clipboard.writeText(b.dataset.copy);toast('链接已复制')}catch(e){toast('复制失败，请手动复制')}})
 }
-function render(){const route=(location.hash||'#/home').replace(/^#\//,''); const app=$('#app'); const pages={home:homePage,total:()=>rankingPage('total'),activity:()=>rankingPage('activity'),profile:profilePage,intro:introPage,gallery:galleryPage,signup:signupPage}; app.innerHTML=(pages[route]||pages.home)(); bindPage(route); window.scrollTo({top:0,behavior:'instant'})}
+const currentRoute=()=>(location.hash||'#/home').replace(/^#\//,'');
+const requiredSource=route=>({total:'live',activity:'live',profile:'live',gallery:'gallery',signup:'settings'})[route];
+function render({preserveScroll=false}={}){
+  const route=currentRoute(),app=$('#app'),key=requiredSource(route),read=state.read[key];
+  const pages={home:homePage,total:()=>rankingPage('total'),activity:()=>rankingPage('activity'),profile:profilePage,intro:introPage,gallery:galleryPage,signup:signupPage};
+  if(key&&read!=='ready'){
+    app.innerHTML=read==='loading'?'<div class="container public-status" role="status"><h2>正在加载</h2><p>正在读取这一页的最新内容。</p></div>':
+      '<div class="container public-status" role="status"><h2>暂时无法加载此页</h2><p>可以重试，或先返回首页查看其他内容。</p><div class="link-row"><button type="button" class="btn btn-primary" data-retry-source>重新加载</button><a href="#/home" class="btn btn-ghost">返回首页</a></div></div>';
+    $('[data-retry-source]')?.addEventListener('click',()=>{state.read[key]='loading';render({preserveScroll:true});void loadData();});
+  }else{
+    app.innerHTML=(pages[route]||pages.home)();bindPage(route);
+  }
+  if(!preserveScroll)window.scrollTo({top:0,behavior:'instant'});
+}
 let lastRoute=(location.hash||'#/home').replace(/^#\//,'');
 window.addEventListener('hashchange',()=>{
   const route=(location.hash||'#/home').replace(/^#\//,'');
@@ -186,7 +209,7 @@ window.addEventListener('hashchange',()=>{
     state.selectedChild=null;state.profileDraft='';state.profileSearched=false;state.profileError='';
   }
   lastRoute=route;
-  render();
+  render();$('#app').focus({preventScroll:true});
 });
 async function refreshCloudIfChanged(){
   if(!window.MeideCloud?.configured() || document.visibilityState!=='visible') return;
@@ -195,9 +218,9 @@ async function refreshCloudIfChanged(){
   try {
     const data=await window.MeideCloud.loadPublic({preferLive:true,timeoutMs:4500});
     const previous=JSON.stringify([state.children,state.activities,state.ledger,state.dataSource,state.lastSyncedAt]);
-    if(JSON.stringify([data.children,data.activities,data.ledger,data.source,data.updatedAt])===previous) return;
+    if(state.read.live==='ready'&&JSON.stringify([data.children,data.activities,data.ledger,data.source,data.updatedAt])===previous)return;
     const y=window.scrollY, query=$('#searchInput')?.value||'';
-    state.children=data.children;
+    state.read.live='ready';state.children=data.children;
     state.activities=data.activities;
     state.ledger=data.ledger;
     state.dataSource=data.source||"live";
@@ -235,11 +258,8 @@ document.addEventListener('DOMContentLoaded', async()=>{
   window.addEventListener('hashchange',syncNav);
   $('.skip-link')?.addEventListener('click',e=>{e.preventDefault();$('#app').focus();$('#app').scrollIntoView({block:'start'});});
   syncNav();
-  try{await loadData();render();}
-  catch(e){
-    console.error('美德少年数据加载失败',e);
-    $('#app').innerHTML='<div class="container" style="padding:44px 20px;text-align:center"><h2>数据暂时无法加载</h2><p>请稍后刷新重试，积分数据并未丢失。</p><button class="btn btn-primary" onclick="location.reload()">重新加载</button></div>';
-  }
+  render();
+  await loadData();
   if(window.MeideCloud?.configured() && window.MeideCloud.liveUpdatesEnabled) {
     // CloudBase HTTP 只读接口；无须旧 Supabase 的 SDK、订阅或登录态。
     // 在总榜、活动榜及成长档案每 15 秒自动校验一次最新积分。
