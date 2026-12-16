@@ -623,4 +623,4 @@ main:has(.work-shell){margin-top:clamp(20px,3vw,44px)}
  .work-shell .directory .search-panel form:has(details[open])>.actions{grid-area:6/1/7/-1;margin:0;justify-content:flex-end}
  .work-shell .directory .search-panel form:has(details[open])>.actions button:not(.link){width:min(52%,180px)}
 }
-
+.family-register-link{display:inline-flex;align-items:center;justify-content:flex-start;min-height:44px;width:fit-content;font-weight:650;color:var(--green);text-decoration:underline;text-underline-offset:4px}
