@@ -29,11 +29,11 @@ function editor(newFamily){
     add.hidden=children.childElementCount>=10;
   }
   (family.children.length?family.children:[{}]).forEach(addChild);
-  const kids=stack(children,add);
+  const kids=box('stack family-kids',children,add);
   const contactOk=select({yes:'愿意，由工作人员联系我',no:'不需要'},'','暂不选择');
   const topic=select(supportTopics,'','暂不选择'),format=select(supportFormats,'','暂不选择');
   const choices=Object.entries(services).map(([key,label])=>check(label,input('checkbox',false,{value:key})));
-  const needs=stack(hint('以下均为选填，不影响建档或参与活动。'),node('fieldset','',node('legend','','想了解的活动（可多选）'),choices),
+  const needs=stack(node('fieldset','family-interests',node('legend','','想了解的活动（可多选）'),choices),
     field('是否愿意就心理咨询服务接受联系？',contactOk),box('two',field('希望了解的主题',topic),field('偏好的服务方式',format)));
   function skip(){for(const n of needs.querySelectorAll('input'))n.checked=false;for(const n of needs.querySelectorAll('select'))n.value=''}
   const consent=input('checkbox',false,{required:true});
@@ -104,7 +104,7 @@ function radar(reports){
   const xy=(i,r)=>[150+r*Math.sin(i*Math.PI/3),122-r*Math.cos(i*Math.PI/3)];
   const polygon=(values,attrs)=>shape('polygon',{points:values.map((v,i)=>xy(i,v*91/scale).join(',')).join(' '),...attrs});
   for(let i=1;i<5;i++)polygon(scores.map(()=>scale*i/4),{fill:'none',stroke:'#cdded7'});
-  polygon(scores,{fill:'#b1dfb8','fill-opacity':.76,stroke:'#117356','stroke-width':2});
+  polygon(scores,{fill:'#dff695','fill-opacity':.84,stroke:'#669135','stroke-width':2});
   ratingDimensions.forEach(([,label],i)=>{const [x,y]=xy(i,116);shape('text',{x,y:y+4,'font-size':12,'text-anchor':'middle',fill:'#245346'}).textContent=label});
   return {svg,scores};
 }
@@ -149,13 +149,51 @@ function home(){
     const i=Number(childSwitch.value);if(!family.children[i])return;
     selected=i;home();app.querySelector('[aria-label="切换孩子"]')?.focus({preventScroll:true});
   };
-  const identity=box('panel identity',compact(eyebrow('家庭会员'),title(c.name),hint([c.age!=null?c.age+' 岁':null,c.grade].filter(Boolean).join(' · '))),
-    box('family-primary-actions',button('会员码',()=>sheet('会员码',codeCard(c.memberCode),hint('仅向本场活动工作人员出示。')),''),button('关联临时登记',()=>linkRecord(c),'link')));
-  const stats=box('stats',box('panel stat',h('成长画像'),chart?stack(chart.svg,button('查看六维详情',()=>growth(c,reports,chart.scores),'link')):box('family-status-note',hint('等第一份成长报告发布后，这里会显示孩子在活动中的观察记录。'))),
-    box('panel stat',h('公益积分'),d?compact(node('strong','big',d.balance),hint('累计获得 '+d.lifetime+' 分')):hint('未能读取积分'),
-      d?box('inline',button('明细',()=>sheet('积分明细',ledger(d.ledger)),'link'),button('兑换',()=>redeem(c,d),'link')):null));
-  const history=panel(line(h('成长记录'),button('活动与照片',()=>parentActivities(c,d),'link')),
-    latest?compact(hint(latest.date),sub(latest.title),text(latest.comment),button('阅读报告',()=>reportView(latest))):hint('活动报告发布后，会自动出现在这里。'),
-    latest?button('历次报告',()=>sheet('历次报告',list(reports.map(r=>button(compact(sub(r.title),hint(r.date)),()=>reportView(r),'rowbutton')))),'rowbutton'):null);
-  app.replaceChildren(box('stack enter',line(eyebrow('我的成长空间'),box('family-choice inline',childSwitch?field('切换孩子',childSwitch):null,button('家庭档案',()=>editor(false),'link'))),identity,stats,history));
+
+  const head=box('family-header',title('我的成长空间'),
+    box('family-choice inline',childSwitch?field('切换孩子',childSwitch):null,
+      familyAction('家庭档案','family',()=>editor(false),'family-outline')));
+  const identity=box('family-band',
+    box('family-name',h(c.name),hint([c.age!=null?c.age+' 岁':null,c.grade].filter(Boolean).join(' · '))),
+    box('family-primary-actions',familyAction('会员码','code',()=>sheet('会员码',codeCard(c.memberCode),hint('仅向本场活动工作人员出示。'))),
+      familyAction('关联临时登记','arrow',()=>linkRecord(c),'link')));
+  const points=box('family-block family-balance',
+    familyLabel('公益积分','seed'),
+    d?box('family-amount',node('strong','big',d.balance),hint('累计获得 '+d.lifetime+' 分')):hint('未能读取积分'),
+    d?box('family-transactions',button('明细',()=>sheet('积分明细',ledger(d.ledger)),'link'),button('兑换',()=>redeem(c,d),'link')):null);
+  const portrait=box('family-block family-portrait',
+    familyLabel('成长画像','star'),chart?chart.svg:hint('第一份报告发布后，就能看到孩子在活动中的表现。'),
+    chart?familyAction('查看六维详情','arrow',()=>growth(c,reports,chart.scores),'link'):null);
+  const history=box('family-block family-history',
+    box('family-log',familyLabel('成长记录','book'),
+      box('family-log-actions',familyAction('活动与照片','photo',()=>parentActivities(c,d)),
+        latest?familyAction('阅读报告','read',()=>reportView(latest),'family-outline'):null,
+        latest?familyAction('历次报告','clock',()=>sheet('历次报告',list(reports.map(r=>button(compact(sub(r.title),hint(r.date)),()=>reportView(r),'rowbutton')))),'link'):null)),
+    latest?box('family-latest',hint(latest.date),sub(latest.title),text(latest.comment)):hint('参加活动后，可在这里查看老师发布的成长报告。'));
+  app.replaceChildren(box('family-overview enter',head,identity,points,portrait,history));
 }
+const familyGlyphs={
+  family:'M14 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM3 20q.5-6 7-6t7 6M17 5q5 3 0 6m1 3q3.5 1 3.5 5',
+  code:'M3 3h7v7H3ZM14 3h7v7h-7ZM3 14h7v7H3ZM14 14h3v3h4m-7 1v3h3m4-7v.1m0 6.9v.1',
+  arrow:'M4 12h16m-7-7 7 7-7 7',
+  seed:'M12 21v-7Q2 14 2 4Q12 4 12 14Q12 4 22 4Q22 14 12 14Z',
+  star:'M12 2.4l3 6 6.7 1-4.9 4.7 1.2 6.7-6-3.2-6 3.2 1.2-6.7-4.9-4.7 6.7-1Z',
+  book:'M5 3h14v18H5ZM9 8h6m-6 4h6m-6 4h3',
+  read:'M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14',
+  clock:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l4 2',
+  photo:'M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2Zm-2 13 5-5 4 4 4-5 5 5M16 8h.1'
+};
+function familyIcon(name){
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  const shape=document.createElementNS(svg.namespaceURI,'path');
+  shape.setAttribute('d',familyGlyphs[name]);svg.append(shape);
+  svg.setAttribute('aria-hidden','true');svg.setAttribute('viewBox','0 0 24 24');
+  svg.setAttribute('class','family-icon family-icon-'+name);
+  return svg;
+}
+function familyAction(label,icon,run,cls=''){
+  const b=button(label,run,cls);
+  if(icon==='arrow')b.append(familyIcon(icon));else b.prepend(familyIcon(icon));
+  return b;
+}
+function familyLabel(label,icon){const el=h(label);el.prepend(familyIcon(icon));return el}
