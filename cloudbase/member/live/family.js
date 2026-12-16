@@ -1,0 +1,139 @@
+const ages=[["0-3","0–3岁"],["4-6","4–6岁"],["7-9","7–9岁"],["10-12","10–12岁"],["13-15","13–15岁"],["16-18","16–18岁"],["18+","18岁以上"]];
+const services={social:"社会实践活动",family:"家庭教育活动",volunteer:"亲子志愿服务"};
+function chinaToday(){return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())}
+function birthAge(birth,day=chinaToday()){if(!/^\d{4}-\d{2}-\d{2}$/.test(birth||"")||birth>day)return null;const date=new Date(birth+"T00:00:00Z");if(!Number.isFinite(date.valueOf())||date.toISOString().slice(0,10)!==birth)return null;return Number(day.slice(0,4))-Number(birth.slice(0,4))-(day.slice(5)<birth.slice(5)?1:0)}
+const grades=["未入学","幼儿园小班","幼儿园中班","幼儿园大班",...Array.from({length:6},(_,i)=>"小学"+(i+1)+"年级"),"初一","初二","初三","高一","高二","高三","中职/技校","大学及以上","毕业/待确认","其他"];const sourceOptions={wechat:"微信公众号/朋友圈",school:"学校或老师推荐",community:"社区活动",mall:"商场/线下公益活动",friend:"亲友推荐",social:"小红书/抖音等平台",other:"其他",skip:"暂不透露"};const supportTopics={communication:"亲子沟通与家庭教育",emotion:"情绪管理与心理健康科普",peer:"同伴交往与社会适应",learning:"学习习惯与成长规划",none:"暂时没有需求"};const supportFormats={article:"公益科普资料",workshop:"家长课堂或公益讲座",private:"自行预约一对一咨询",none:"暂不需要"};function bandForAge(n){return n<=3?"0-3":n<=6?"4-6":n<=9?"7-9":n<=12?"10-12":n<=15?"13-15":n<=18?"16-18":"18+"}function validAge(n){return Number.isInteger(n)&&n>=0&&n<=25}function childAgeText(c){return c.birthday&&birthAge(c.birthday)!==null?birthAge(c.birthday)+"岁":Number.isInteger(c.age)?c.age+"岁（待补生日）":ageName(c.ageBand)}
+const ratingDimensions=[["participation","参与主动性","是否愿意尝试并投入活动"],["responsibility","责任意识","是否认真完成分工、遵守约定"],["cooperation","团队协作","是否愿意倾听、分享、互相帮助"],["communication","沟通表达","是否能表达想法并回应他人"],["empathy","关爱与同理","是否尊重他人、关注他人的需要"],["reflection","实践与反思","是否尝试解决问题并总结收获"]];
+const tri=v=>v===''?null:v==='yes';
+function editor(newFamily){
+  const required={required:true,maxLength:40,pattern:'.*\\S.*'};
+  const name=input('text',family.parentName,{...required,id:'parentName',autocomplete:'name'});
+  const contact=input('tel',family.parentContact,{id:'parentContact',autocomplete:'tel',required:true,maxLength:25,pattern:'[+]?[0-9][0-9 \\(\\)\\-]{5,23}'});
+  const source=select(sourceOptions);source.required=true;
+  const guardian=box('stack',box('two',field('家长真实姓名',name),field('联系电话',contact)),newFamily?field('您从哪里了解到我们？',source):null);
+  const children=stack(),add=button('＋ 添加孩子',()=>addChild({}));
+  function addChild(c){
+    if(children.childElementCount>=10)throw new UserError('最多可登记十位孩子。');
+    const who=input('text',c.name,{...required,className:'childName'});
+    const birth=input('date',c.birthday,{required:true,max:chinaToday(),className:'childAge'});
+    const school=input('text',c.school,{...required,maxLength:100,placeholder:'尚未上学请填“未入学”',className:'childSchool'});
+    const grade=select(grades,c.grade);grade.required=true;grade.className='childGrade';
+    const remove=button('移除',()=>{section.remove();renumber()},'danger');
+    const section=box('stack',line(sub(''),!c.memberId?remove:null),box('two',field('孩子姓名',who),field('出生日期',birth),field('就读学校',school),field('当前年级',grade)));
+    section.values=()=>{const age=birthAge(birth.value);return {name:who.value.trim(),birthday:birth.value,age,ageBand:bandForAge(age),school:school.value.trim(),grade:grade.value,...(c.memberId?{memberId:c.memberId}:{})}};
+    section.birth=birth;children.append(section);renumber();
+  }
+  function renumber(){
+    [...children.children].forEach((s,i)=>{s.querySelector('h3').textContent='孩子 '+(i+1);s.classList.toggle('divider',i>0);
+      const del=s.querySelector('.danger');if(del)del.hidden=children.childElementCount===1});
+    add.hidden=children.childElementCount>=10;
+  }
+  (family.children.length?family.children:[{}]).forEach(addChild);
+  const kids=stack(children,add);
+  const contactOk=select({yes:'愿意，由工作人员联系我',no:'不需要'},'','暂不选择');
+  const topic=select(supportTopics,'','暂不选择'),format=select(supportFormats,'','暂不选择');
+  const choices=Object.entries(services).map(([key,label])=>check(label,input('checkbox',false,{value:key})));
+  const needs=stack(hint('以下均为选填，不影响建档或参与活动。'),node('fieldset','',node('legend','','想了解的活动（可多选）'),choices),
+    field('是否愿意就心理咨询服务接受联系？',contactOk),box('two',field('希望了解的主题',topic),field('偏好的服务方式',format)));
+  function skip(){for(const n of needs.querySelectorAll('input'))n.checked=false;for(const n of needs.querySelectorAll('select'))n.value=''}
+  const consent=input('checkbox',false,{required:true});
+  const privacy=box('stack compact divider',check('我是孩子的监护人，已阅读并同意以下资料使用说明。',consent),hint('姓名、电话及孩子资料用于家庭建档、活动核验与成长记录，仅本人和授权工作人员可按职责查看。活动照片另行征得同意。如需更正或撤回授权，请联系活动工作人员。'));
+  const stages=[guardian,kids,needs],names=['家长信息','孩子资料','家庭教育服务需求'];
+  const head=h(''),mark=eyebrow(''),bar=box('progress',...names.map(()=>node('span'))),buttons=actions();
+  let step=0;
+  function show(i){
+    step=i;head.textContent=newFamily?names[i]:'家庭档案';mark.textContent='第 '+(i+1)+' 步，共 3 步';
+    [...bar.children].forEach((n,j)=>n.classList.toggle('done',j<=i));
+    stages.forEach((s,j)=>{s.hidden=newFamily?j!==i:j===2;s.classList.toggle('enter',!s.hidden)});
+    privacy.hidden=!newFamily||i!==2;
+    buttons.replaceChildren(newFamily?(i>0?button('上一步',()=>{show(i-1);topPage()}):''):button('取消',()=>{home();topPage()}),
+      newFamily&&i===2?button('跳过选填',()=>{skip();consent.focus();notice('已清空选填项，请确认资料使用说明。',true)},'link'):'',
+      submit(newFamily?(i===2?'完成注册':'下一步'):'保存修改'));
+  }
+  const f=form(async()=>{
+    if(!newFamily||step===0){
+      if(!name.reportValidity()||!contact.reportValidity()||(newFamily&&!source.reportValidity()))return;
+      if(contact.value.replace(/\D/g,'').length<7)throw new UserError('请填写有效的联系电话。');
+    }
+    if(!newFamily||step===1){
+      for(const s of children.children){
+        if([...s.querySelectorAll('input,select')].some(n=>!n.reportValidity()))return;
+        if(!validAge(s.values().age)){s.birth.focus();throw new UserError('请检查出生日期，年龄应为0至25周岁。')}
+      }
+    }
+    if(newFamily&&step<2){show(step+1);topPage();return}
+    if(newFamily&&!consent.reportValidity())return;
+    const p={p_parent_name:name.value.trim(),p_parent_contact:contact.value.trim(),p_revision:family.revision,
+      p_source:newFamily?source.value:null,p_support_topic:topic.value||null,p_support_format:format.value||null,
+      p_psychology_interest:tri(contactOk.value),p_interests:[...needs.querySelectorAll('input:checked')].map(n=>n.value),
+      p_children:[...children.children].map(s=>s.values())};
+    await rpc('member_save_own',p);await refreshAfterWrite('家庭资料已保存');topPage();
+  },newFamily?compact(mark,bar):null,head,...stages,privacy,buttons);
+  f.noValidate=true;f.dataset.dirty='';show(0);app.replaceChildren(box('wizard',panel(f)));topPage();
+}
+const statusName={normal:'普通',select:'精选',pending:'待审核',approved:'已通过',rejected:'未通过',completed:'已完成',cancelled:'已取消',confirmed:'已确认',refunded:'已退款'};
+const status=s=>statusName[s]||s||'';
+function ledger(records){return list((records||[]).map(r=>row(r.reason,localTime(r.at),node('strong','num',(r.delta>0?'+':'')+r.delta))),'暂无积分变化')}
+function codeCard(code){
+  if(!code)throw new UserError('暂未生成会员码，请联系管理员。');
+  const qr=qrcode(0,'M');qr.addData(code);qr.make();
+  const img=node('img');img.alt='现场核验二维码';img.src=qr.createDataURL(6,24);
+  return box('stack qr',img,text(code),button('复制编号',async()=>{try{await navigator.clipboard.writeText(code);$('warning').textContent='已复制'}catch{throw new UserError('请长按编号复制。')}}));
+}
+function linkRecord(c){
+  const code=input('text','',{required:true,maxLength:40,placeholder:'T- 开头的临时编号'});
+  sheet('关联活动记录',hint('输入活动现场提供的临时编号。工作人员核验后，记录将归入'+c.name+'的档案。'),
+    form(()=>update('link',{memberId:c.memberId,code:code.value.trim().toUpperCase()},'关联申请已提交'),field('临时编号',code),submit('申请关联')),
+    list((data.links||[]).filter(l=>l.memberId===c.memberId).map(l=>row(l.title,l.temporaryName,status(l.status))),'暂无关联申请'));
+}
+function radar(reports){
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  function shape(tag,attrs){const s=document.createElementNS(svg.namespaceURI,tag);for(const k in attrs)s.setAttribute(k,attrs[k]);svg.append(s);return s}
+  svg.setAttribute('viewBox','0 0 300 244');svg.setAttribute('class','radar');svg.setAttribute('aria-hidden','true');
+  const scores=ratingDimensions.map(([k])=>reports.reduce((a,r)=>a+Number(r.scores?.[k]||0),50));
+  const scale=Math.max(100,Math.ceil(Math.max(...scores)/50)*50);
+  const xy=(i,r)=>[150+r*Math.sin(i*Math.PI/3),122-r*Math.cos(i*Math.PI/3)];
+  const polygon=(values,attrs)=>shape('polygon',{points:values.map((v,i)=>xy(i,v*91/scale).join(',')).join(' '),...attrs});
+  for(let i=1;i<5;i++)polygon(scores.map(()=>scale*i/4),{fill:'none',stroke:'#cdded7'});
+  polygon(scores,{fill:'#b1dfb8','fill-opacity':.76,stroke:'#117356','stroke-width':2});
+  ratingDimensions.forEach(([,label],i)=>{const [x,y]=xy(i,116);shape('text',{x,y:y+4,'font-size':12,'text-anchor':'middle',fill:'#245346'}).textContent=label});
+  return {svg,scores};
+}
+function growth(c,reports,scores){
+  sheet(c.name+'的成长画像',radar(reports).svg,hint('六项均从 50 起步。只累加已发布的观察记录，未观察不计分。成长值不是排名。'),
+    ...ratingDimensions.map(([k,label,help],i)=>row(label,help,compact(node('strong','num',scores[i]),hint('最新 +'+(reports[0]?.scores?.[k]||0))))));
+}
+function reportView(r){
+  sheet(r.title,hint(r.date),r.summary?compact(sub('活动回顾'),text(r.summary)):null,h('活动观察'),text(r.comment),list(ratingDimensions.map(([k,l])=>row(l,'',r.scores?.[k]?'+'+r.scores[k]:'未观察'))),
+    r.advice?compact(sub('成长建议'),text(r.advice)):null);
+}
+function parentActivities(c,d){
+  const acts=d?.activities||[];
+  sheet('活动与照片',hint('按场次授权志愿者上传照片。仅审核通过的照片在此展示。撤回后本场已上传的照片将被删除。'),
+    list(acts.map(a=>box('stack tray',sub(a.title),hint(a.date),
+      button(a.consent?'撤回照片授权':'允许本场活动上传照片',()=>{if(confirm(a.consent?'撤回授权并删除本场已上传的照片？':'同意本场活动的照片授权？'))return update('consent',{eventId:a.eventId,memberId:c.memberId,consent:!a.consent})},a.consent?'sub':''),
+      box('two',(a.photos||[]).filter(p=>['approved','normal','select'].includes(p.status)).map((p,i)=>button('照片 '+(i+1),()=>viewPhoto(p,()=>parentActivities(c,d))))))),'还没有确认到场的活动。'));
+}
+function redeem(c,d){
+  const pending=(d.requests||[]).some(r=>r.status==='pending'||r.status==='completed');
+  const b=button('申请预约',()=>{if(confirm('为'+c.name+'预约首次一对一咨询，使用 20 积分？'))return update('redeem',{memberId:c.memberId},'已提交预约')},'');
+  b.disabled=pending||d.balance<20;
+  sheet('公益积分兑换',h('首次一对一咨询'),text('20 积分 · 可用 '+d.balance+' 积分'),hint(pending?'您已提交过预约。':d.balance<20?'积分不足，参与活动后再来看看。':'自愿预约，取消后退回积分。'),b,
+    list((d.requests||[]).map(r=>row(status(r.status),localTime(r.at),r.status==='pending'?button('取消预约',()=>{if(confirm('确认取消这次预约？'))return update('resolve',{requestId:r.id,status:'cancelled'})}):null)),'暂无预约'));
+}
+function home(){
+  if(!family.children[selected])selected=0;
+  const c=family.children[selected],d=data.children?.find(x=>x.memberId===c.memberId);
+  const reports=(d?.reports||[]).filter(r=>r.published===true).map(r=>({...r,summary:d.activities?.find(a=>a.eventId===r.eventId)?.summary})).sort((a,b)=>b.date.localeCompare(a.date));
+  const chart=radar(reports),latest=reports[0];
+  const identity=box('panel identity',compact(eyebrow('家庭会员'),title(c.name),hint([c.age!=null?c.age+' 岁':null,c.grade].filter(Boolean).join(' · '))),
+    box('stack compact tools',button('会员码',()=>sheet('会员码',codeCard(c.memberCode),hint('仅向本场活动工作人员出示。')),''),button('关联活动记录',()=>linkRecord(c),'link')));
+  const pick=family.children.length>1?button('切换孩子',()=>sheet('切换孩子',...family.children.map((child,i)=>button(child.name+(i===selected?' · 当前':''),()=>{selected=i;dismiss();home();topPage()},'rowbutton'))),'sub'):null;
+  const stats=box('stats',box('panel stat',h('成长画像'),chart.svg,button('查看六维详情 ›',()=>growth(c,reports,chart.scores),'link')),
+    box('panel stat',h('公益积分'),d?compact(node('strong','big',d.balance),hint('累计获得 '+d.lifetime+' 分')):hint('未能读取积分'),
+      d?box('inline',button('明细',()=>sheet('积分明细',ledger(d.ledger)),'link'),button('兑换',()=>redeem(c,d),'link')):null));
+  const history=panel(line(h('成长记录'),button('活动与照片',()=>parentActivities(c,d),'link')),
+    latest?compact(hint(latest.date),sub(latest.title),text(latest.comment),button('阅读报告',()=>reportView(latest))):hint('活动报告发布后，会自动出现在这里。'),
+    button('历次报告',()=>sheet('历次报告',list(reports.map(r=>button(compact(sub(r.title),hint(r.date)),()=>reportView(r),'rowbutton')))),'rowbutton'));
+  app.replaceChildren(box('stack enter',line(eyebrow('我的成长空间'),button('家庭档案',()=>editor(false),'link')),identity,stats,history,pick));
+}

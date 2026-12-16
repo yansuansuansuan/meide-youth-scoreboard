@@ -15,6 +15,7 @@ FILES = [
     "app.js",
     "styles.css",
     "responsive-media.css",
+    "public-ui.css",
     "home-card-fix.css",
     "total-head-fix.js",
     "cloud-data.js",
@@ -60,9 +61,15 @@ def main() -> int:
     member_source = ROOT / 'cloudbase' / 'member'
     if member_source.is_dir():
         from build_member import build
-        build(BUILD / 'member' / 'index.html', portal='family')
-        build(BUILD / 'member-admin' / 'index.html', portal='staff')
-        copied += 2
+        for folder, portal in (('member', 'family'), ('member-admin', 'staff'), ('volunteer', 'volunteer')):
+            entry = BUILD / folder / 'index.html'
+            build(entry, portal=portal)
+            rendered = entry.read_text(encoding='utf-8')
+            if 'const DEMO = false;' not in rendered or f'const PORTAL = "{portal}";' not in rendered:
+                raise RuntimeError(f'Invalid production portal mode: {folder}')
+            if any(marker in rendered for marker in ('id="demoRole"', 'id="demoReset"', 'const DEMO = true;')):
+                raise RuntimeError(f'Demo controls leaked into production: {folder}')
+            copied += sum(1 for path in (BUILD / folder).rglob('*') if path.is_file())
     print(BUILD)
     print(f"Prepared {copied} public files in {BUILD}", file=sys.stderr)
     return 0

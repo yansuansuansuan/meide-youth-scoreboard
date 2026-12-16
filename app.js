@@ -215,7 +215,26 @@ async function refreshCloudIfChanged(){
   }catch(e){console.warn('云端积分刷新失败',e);}
 }
 document.addEventListener('DOMContentLoaded', async()=>{
-  $('#menuBtn').onclick=()=>$('#nav').classList.toggle('open');
+  const menu=$('#menuBtn'),nav=$('#nav');
+  const navState=(open)=>{
+    nav.classList.toggle('open',open);
+    menu.setAttribute('aria-expanded',String(open));
+    menu.setAttribute('aria-label',open?'关闭导航':'打开导航');
+  };
+  const syncNav=()=>{
+    const route=location.hash||'#/home';
+    for(const link of nav.querySelectorAll('a[href^="#/"]')){
+      if(link.getAttribute('href')===route)link.setAttribute('aria-current','page');
+      else link.removeAttribute('aria-current');
+    }
+  };
+  menu.onclick=()=>navState(!nav.classList.contains('open'));
+  nav.addEventListener('click',e=>{if(e.target.closest('a'))navState(false)});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&nav.classList.contains('open')){navState(false);menu.focus()}});
+  document.addEventListener('pointerdown',e=>{if(!nav.contains(e.target)&&!menu.contains(e.target))navState(false)});
+  window.addEventListener('hashchange',syncNav);
+  $('.skip-link')?.addEventListener('click',e=>{e.preventDefault();$('#app').focus();$('#app').scrollIntoView({block:'start'});});
+  syncNav();
   try{await loadData();render();}
   catch(e){
     console.error('美德少年数据加载失败',e);

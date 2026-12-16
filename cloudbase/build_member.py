@@ -7,7 +7,15 @@ from pathlib import Path
 from PIL import Image
 ROOT=Path(__file__).resolve().parents[1]
 def build(output, demo=False, portal='family'):
-    source=(ROOT/'cloudbase/member/index.html').read_text(encoding='utf-8')
+    base=ROOT/'cloudbase/member'
+    if demo:
+        source=(base/'index.html').read_text(encoding='utf-8')
+    else:
+        live=base/'live'
+        source=(live/'index.html').read_text(encoding='utf-8')
+        source=source.replace('/* LIVE_CSS */',(live/'style.css').read_text(encoding='utf-8'))
+        for key in ('app','family','work'):
+            source=source.replace('/* LIVE_'+key.upper()+' */',(live/(key+'.js')).read_text(encoding='utf-8'))
     original=ROOT/'assets/mascot.png'
     with Image.open(original) as image:
         image=image.convert('RGBA')
@@ -22,7 +30,7 @@ def build(output, demo=False, portal='family'):
         libs=[ROOT/'node_modules/qrcode-generator/qrcode.js',ROOT/'node_modules/jsqr/dist/jsQR.js']
         scripts=''.join('<script>'+p.read_text(encoding='utf-8').replace('</script','<\\/script')+'</script>\n' for p in libs)
         source=source.replace('<script>',scripts+'<script>',1)
-    if portal not in ('family','staff'):
+    if portal not in ('family','staff','volunteer'):
         raise ValueError('Unknown portal')
     source=source.replace('const PORTAL = "family";',f'const PORTAL = "{portal}";')
     if demo:
@@ -34,6 +42,6 @@ if __name__=='__main__':
     p=argparse.ArgumentParser()
     p.add_argument('output')
     p.add_argument('--demo',action='store_true')
-    p.add_argument('--portal',choices=['family','staff'],default='family')
+    p.add_argument('--portal',choices=['family','staff','volunteer'],default='family')
     a=p.parse_args()
     build(a.output,a.demo,a.portal)

@@ -1,0 +1,21 @@
+/* Restrained shared navigation; keep the project's illustrative banners and data. */
+:root{--nav-ink:#283a31;--nav-muted:#506457;--nav-leaf:#357449;--nav-focus:#28724b;--nav-rule:#dfe7de;--nav-ms:160ms;--nav-ease:cubic-bezier(.22,.64,.33,1)}
+.topbar{background:rgba(250,252,249,.96);border-bottom-color:var(--nav-rule);color:var(--nav-ink);min-height:62px}
+.brand{letter-spacing:-.025em}.nav{gap:4px;align-items:center}.nav a{min-height:42px;display:inline-flex;align-items:center;justify-content:center;color:var(--nav-muted);transition:background-color var(--nav-ms) var(--nav-ease),color var(--nav-ms) var(--nav-ease)}
+.nav a:hover,.nav a.active,.nav a[aria-current=page]{background:#edf2ec;color:#275c3a;transform:none}
+.nav a.member-entry{color:white;background:var(--nav-leaf);padding-inline:15px}.nav a.member-entry:hover{background:#295e3c}
+.nav a:focus-visible,.menu-btn:focus-visible,.work-links a:focus-visible,.skip-link:focus-visible,#app :is(button,a,input,select,textarea):focus-visible{outline:2px solid var(--nav-focus);outline-offset:3px}
+.skip-link{position:fixed;inset:12px auto auto 12px;z-index:45;padding:10px 14px;border-radius:10px;background:white;color:#1f5838;transform:translateY(-160%)}
+.skip-link:focus{transform:none}
+#app{scroll-margin-top:72px}.site-footer{background:#f8faf7;color:#495e50;border-top:1px solid var(--nav-rule)}
+.work-links{display:flex;flex-wrap:wrap;gap:4px 18px;justify-content:center;padding-top:12px;font-size:13px}
+.work-links a{display:inline-flex;align-items:center;min-height:44px;color:#2c6544;text-underline-offset:.2em}.work-links a:hover{text-decoration:underline}
+.home-card,.btn{transition:background-color var(--nav-ms) var(--nav-ease),box-shadow var(--nav-ms) var(--nav-ease),transform var(--nav-ms) var(--nav-ease)}
+.home-card:hover{transform:translateY(-2px)}.btn:hover{transform:none}.btn:active{transform:scale(.985)}
+@media(max-width:900px){
+ .menu-btn{min-width:46px;min-height:46px;color:var(--nav-ink);border-radius:12px}.menu-btn[aria-expanded=true]{background:#edf2ec}
+ .nav.open{align-items:stretch;animation:menu-show 170ms var(--nav-ease) both;max-height:calc(100dvh - 87px);overflow:auto}
+ .nav a{min-height:44px}
+}
+@keyframes menu-show{from{opacity:0;transform:translateY(-5px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.nav,.nav a,.btn,.home-card{animation:none!important;transition:none!important;transform:none!important}}
