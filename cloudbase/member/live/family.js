@@ -125,10 +125,10 @@ function parentActivities(c,d){
   sheet('活动与照片',list(acts.map(a=>{
     const photos=(a.photos||[]).filter(p=>['approved','normal','select'].includes(p.status));
     const ask=a.consent?'撤回后，你将看不到这场活动的照片。确定撤回？':'允许工作人员拍摄并在家庭账号里展示这场活动中孩子的照片？你可以随时撤回。';
-    return box('stack tray',compact(sub(a.title),hint([a.date,[a.startTime,a.endTime].filter(Boolean).join('–'),a.venue].filter(Boolean).join(' · '))),
+    return box('stack tray',box('panel-toolbar',compact(sub(a.title),hint([a.date,[a.startTime,a.endTime].filter(Boolean).join('–'),a.venue].filter(Boolean).join(' · '))),
+      button(a.consent?'撤回照片授权':'允许接收本场照片',()=>{if(confirm(ask))return update('consent',{eventId:a.eventId,memberId:c.memberId,consent:!a.consent},a.consent?'已撤回照片授权':'已允许接收本场照片')},'sub')),
       photos.length?box('two',photos.map((p,i)=>button('查看照片 '+(i+1),()=>viewPhoto(p,()=>parentActivities(c,d))))):
-        hint(a.consent?'照片准备好后会在这里显示。':'你可以选择是否接收本场活动的照片。'),
-      button(a.consent?'撤回照片授权':'允许接收本场照片',()=>{if(confirm(ask))return update('consent',{eventId:a.eventId,memberId:c.memberId,consent:!a.consent},a.consent?'已撤回照片授权':'已允许接收本场照片')},'sub'));
+        hint(a.consent?'照片准备好后会在这里显示。':'你可以选择是否接收本场活动的照片。'));
   })));
 }
 function redeem(c,d){
@@ -150,7 +150,7 @@ function home(){
     selected=i;home();app.querySelector('[aria-label="切换孩子"]')?.focus({preventScroll:true});
   };
   const identity=box('panel identity',compact(eyebrow('家庭会员'),title(c.name),hint([c.age!=null?c.age+' 岁':null,c.grade].filter(Boolean).join(' · '))),
-    box('stack compact tools',button('会员码',()=>sheet('会员码',codeCard(c.memberCode),hint('仅向本场活动工作人员出示。')),''),button('关联临时登记',()=>linkRecord(c),'link')));
+    box('family-primary-actions',button('会员码',()=>sheet('会员码',codeCard(c.memberCode),hint('仅向本场活动工作人员出示。')),''),button('关联临时登记',()=>linkRecord(c),'link')));
   const stats=box('stats',box('panel stat',h('成长画像'),chart?stack(chart.svg,button('查看六维详情',()=>growth(c,reports,chart.scores),'link')):box('family-status-note',hint('等第一份成长报告发布后，这里会显示孩子在活动中的观察记录。'))),
     box('panel stat',h('公益积分'),d?compact(node('strong','big',d.balance),hint('累计获得 '+d.lifetime+' 分')):hint('未能读取积分'),
       d?box('inline',button('明细',()=>sheet('积分明细',ledger(d.ledger)),'link'),button('兑换',()=>redeem(c,d),'link')):null));
