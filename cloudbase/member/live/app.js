@@ -73,7 +73,7 @@ async function request(path,params,signin=false){
         if(r.status===429)throw new UserError('请求太频繁，请稍后再试。');
         if(path==='/auth/v1/verification')throw new UserError('暂时无法发送验证码，请稍后重试或使用已有账号登录。');
         if(path.endsWith('/verify'))throw new UserError('验证码有误或已过期，请重新输入或获取新验证码。');
-        throw new UserError('未能完成邮箱验证，请重新获取验证码或联系活动工作人员。');
+        throw new UserError('未能完成手机号验证，请重新获取验证码或联系活动工作人员。');
       }
       if(signin)throw new UserError('登录失败，请检查用户名和密码。');
       const message=String(result?.message||'');
@@ -115,26 +115,28 @@ async function enter(){
   try{await loadPortal()}catch(e){if(!token)throw e;showReload('当前无法读取资料，请稍后重新加载。');throw e}
 }
 // CloudBase Auth v3: same endpoints/parameters as signInWithOtp with shouldCreateUser.
-function emailRegistration(){
-  const email=input('email','',{id:'email',required:true,autocomplete:'email',autocapitalize:'none',spellcheck:false,maxLength:254,placeholder:'name@example.com'});
+function phoneRegistration(){
+  const phone=input('tel','',{id:'phone',required:true,autocomplete:'tel-national',inputMode:'numeric',pattern:'1[3-9][0-9]{9}',maxLength:11,placeholder:'11 位中国大陆手机号'});
   const code=input('text','',{id:'otp',required:true,autocomplete:'one-time-code',inputMode:'numeric',pattern:'[0-9]{6}',maxLength:6,placeholder:'6 位数字'});
   const formBody=stack();
   let challenge, nextSendAt=0;
   function start(){
-    challenge=null;code.value='';email.readOnly=false;
-    formBody.replaceChildren(field('家长邮箱',email),submit('获取验证码'),hint('首次验证将创建家庭账号。下次用同一邮箱登录，即可查看孩子资料。'));
+    challenge=null;code.value='';phone.readOnly=false;
+    formBody.replaceChildren(field('手机号',phone),submit('获取验证码'),hint('使用同一手机号登录。新家庭须由工作人员核实后开通。'));
   }
   async function send(){
     if(Date.now()<nextSendAt)throw new UserError('请稍后再获取验证码。');
-    const address=email.value.trim();
-    const info=await request('/auth/v1/verification',{email:address,usage:'email'},true);
+    const address=phone.value.trim();
+    if(!/^1[3-9][0-9]{9}$/.test(address))throw new UserError('请输入11位中国大陆手机号。');
+    const number='+86 '+address;
+    const info=await request('/auth/v1/verification',{phone_number:number},true);
     if(!info.verification_id)throw new UserError('暂时无法发送验证码，请稍后再试。');
-    challenge={id:info.verification_id,existing:info.is_user===true,address};
+    challenge={id:info.verification_id,existing:info.is_user===true,number};
     nextSendAt=Date.now()+60000;
-    email.value=address;email.readOnly=true;code.value='';
+    phone.value=address;phone.readOnly=true;code.value='';
     const resend=button('重新发送',send,'link');
-    const change=button('更换邮箱',()=>{start();email.focus()},'link');
-    formBody.replaceChildren(field('家长邮箱',email),field('邮箱验证码',code),hint('验证码已发送，请查收邮件。'),submit('验证并继续'),line(change,resend));
+    const change=button('更换手机号',()=>{start();phone.focus()},'link');
+    formBody.replaceChildren(field('手机号',phone),field('短信验证码',code),hint('验证码已发送，请查收短信。'),submit('验证并继续'),line(change,resend));
     function tick(){
       if(!resend.isConnected)return;
       const remaining=Math.ceil((nextSendAt-Date.now())/1000);
@@ -147,23 +149,35 @@ function emailRegistration(){
   start();
   return form(async()=>{
     if(!challenge){await send();return}
-    const {id,address,existing}=challenge;
+    const {id,number,existing}=challenge;
     const verification_code=code.value.trim();
     const {verification_token}=await request('/auth/v1/verification/verify',{verification_id:id,verification_code},true);
     if(!verification_token)throw new UserError('验证码无效，请重新获取。');
     try{
-      const auth=existing?await request('/auth/v1/signin',{username:address,verification_token},true)
-        :await request('/auth/v1/signup',{email:address,verification_token,verification_code},true);
+      const auth=existing?await request('/auth/v1/signin',{username:number,verification_token},true)
+        :await request('/auth/v1/signup',{phone_number:number,verification_token,verification_code},true);
       const access=auth.access_token||auth.data?.session?.access_token;
       if(!access)throw new UserError('未能完成验证，请重新获取验证码。');
       token=access;
-      try{await rpc('member_register_self');await enter()}
-      catch(e){if(!sessionStorage.getItem(sessionKey))token='';throw e}
+      try{
+        const context=await rpc('member_context');
+        if(context.parent===true){await enter();return}
+        const code=await rpc('member_request_activation');
+        const card=panel(h('等待开通家庭'),text('请联系活动工作人员核实身份，并出示开通码。工作人员开通后，即可填写家庭资料。'),row('家庭开通码',null,node('strong','num',code.code)),hint('开通码24小时有效，不是短信验证码。不要公开分享。'),actions(button('核对开通状态',async()=>{
+          const context=await rpc('member_context');
+          if(context.parent!==true)throw new UserError('家庭暂未开通，请联系活动工作人员。');
+          await enter();
+        }),button('换个账号',logout,'link')));
+        app.replaceChildren(card);topPage();
+      }catch(e){if(!sessionStorage.getItem(sessionKey))token='';throw e}
     }finally{start()}
   },formBody);
 }
 function login(){
-  const joining=PORTAL==='family'&&new URLSearchParams(location.search).get('join')==='1';
+  const params=new URLSearchParams(location.search);
+  const joining=PORTAL==='family'&&params.get('join')==='1';
+  const hasSms=PORTAL==='family'&&FAMILY_SMS_ENABLED;
+  const useSms=hasSms&&params.get('method')!=='password';
   const user=input('text','',{required:true,autocomplete:'username',maxLength:100,autocapitalize:'none',id:'username'});
   const pass=input('password','',{required:true,autocomplete:'current-password',id:'password'});
   const info={family:['孩子的成长空间','查看参与记录、成长报告和公益积分。'],volunteer:['活动工作台','按本场分工，记录孩子的参与和表现。'],staff:['会员管理','查找家庭，统筹活动，审核成长记录。']}[PORTAL];
@@ -173,9 +187,11 @@ function login(){
     const j=await request('/auth/v2/signin/username',{username:user.value.trim(),password:pass.value},true);
     pass.value='';token=j.access_token||j.data?.session?.access_token;
     if(!token)throw new UserError('登录失败，请检查账号。');await enter();
-  },field('用户名',user),field('密码',pass),submit('登录'),hint('忘记密码请联系活动工作人员。'));
-  const registerLink=PORTAL==='family'?Object.assign(node('a','family-register-link',joining?'已有用户名？使用密码登录':'邮箱登录 / 注册家庭'),{href:joining?'/member/':'/member/?join=1'}):null;
-  app.replaceChildren(box('login enter',box('welcome',img,title(joining?'注册家庭':info[0]),hint(joining?'一个家庭账号，可以关联多个孩子。':info[1])),panel(h(joining?'用邮箱登录或注册':portals[PORTAL][0]+'登录'),joining?emailRegistration():f,registerLink,nav)));
+  },field('用户名',user),field('密码',pass),submit('登录'),hint(joining&&!hasSms?'请先联系活动工作人员开通家庭账号。首次登录后即可建档。':'忘记密码请联系活动工作人员。'));
+  const registerLink=PORTAL==='family'?(hasSms?
+    Object.assign(node('a','family-register-link',useSms?'已有用户名？使用密码登录':'用手机号登录 / 注册家庭'),{href:useSms?'/member/?method=password':'/member/'}):
+    Object.assign(node('a','family-register-link',joining?'已有家庭账号？返回登录':'第一次参加？注册家庭'),{href:joining?'/member/':'/member/?join=1'})):null;
+  app.replaceChildren(box('login enter',box('welcome',img,title(joining?'注册家庭':info[0]),hint(joining?'一个家庭账号，可以关联多个孩子。':info[1])),panel(h(useSms?'手机号登录 / 注册':joining?'用家长账号开始建档':portals[PORTAL][0]+'登录'),useSms?phoneRegistration():f,registerLink,nav)));
 }
 function boot(){
   window.addEventListener('pagehide',()=>stopMedia());
