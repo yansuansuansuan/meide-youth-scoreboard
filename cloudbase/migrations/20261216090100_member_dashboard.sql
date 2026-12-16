@@ -6,6 +6,13 @@ CREATE VIEW public.mdx_directory AS
  JOIN public.md_member_children m ON m.id=(c->>'memberId')::uuid AND m.owner_uid=f.owner_uid AND m.active;
 REVOKE ALL ON public.mdx_directory FROM PUBLIC,anon,authenticated;
 
+CREATE FUNCTION public.mdx_event_info(e public.mdx_events) RETURNS jsonb
+LANGUAGE sql STABLE STRICT SET search_path=pg_catalog AS $$
+ SELECT jsonb_build_object('title',e.title,'date',e.day,'venue',e.venue,
+   'startTime',coalesce(to_char(e.start_at,'HH24:MI'),''),'endTime',coalesce(to_char(e.end_at,'HH24:MI'),''))
+$$;
+REVOKE ALL ON FUNCTION public.mdx_event_info(public.mdx_events) FROM PUBLIC,anon,authenticated;
+
 CREATE FUNCTION public.mdx_dashboard() RETURNS jsonb
 LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp AS $$
 DECLARE
@@ -19,17 +26,17 @@ BEGIN
   SELECT coalesce(jsonb_agg(jsonb_build_object('id',r.id,'memberId',d.id,'name',d.name,'status',r.status,'at',r.at,'cost',r.cost,'item',r.item) ORDER BY r.at DESC),'[]')
     INTO requests FROM public.mdx_requests r JOIN public.mdx_directory d ON d.id=r.child WHERE admin OR d.owner_uid=u;
   SELECT coalesce(jsonb_agg(jsonb_build_object('id',l.id,'memberId',d.id,'name',d.name,'status',l.status,'at',l.at,
-   'temporaryName',CASE WHEN admin THEN t.name ELSE NULL END,'group',t.grp,'eventId',e.id,'title',e.title) ORDER BY l.at DESC),'[]')
+   'temporaryName',CASE WHEN admin THEN t.name ELSE NULL END,'group',t.grp,'eventId',e.id)||public.mdx_event_info(e) ORDER BY l.at DESC),'[]')
     INTO links FROM public.mdx_links l JOIN public.mdx_directory d ON d.id=l.child JOIN public.mdx_temp t ON t.id=l.temp_id
     JOIN public.mdx_events e ON e.id=t.event_id WHERE admin OR d.owner_uid=u;
   SELECT coalesce(jsonb_agg((jsonb_build_object('memberId',d.id,'name',d.name,'grade',d.grade,'school',d.school,'age',d.age,
     'tags',CASE WHEN admin THEN coalesce((SELECT to_jsonb(t.tags) FROM public.mdx_tags t WHERE t.child=d.id),'[]') ELSE '[]'::jsonb END,
     'requests',coalesce((SELECT jsonb_agg(x) FROM jsonb_array_elements(requests) x WHERE x->>'memberId'=d.id::text),'[]'),
-    'activities',coalesce((SELECT jsonb_agg(jsonb_build_object('eventId',e.id,'title',e.title,'date',e.day,'group',a.grp,'summary',e.summary,'consent',a.consent,
+    'activities',coalesce((SELECT jsonb_agg(public.mdx_event_info(e)||jsonb_build_object('eventId',e.id,'group',a.grp,'summary',e.summary,'consent',a.consent,
      'photos',coalesce((SELECT jsonb_agg(jsonb_build_object('id',ph.id,'status',ph.status) ORDER BY ph.at DESC)
-      FROM public.mdx_photos ph WHERE ph.event_id=e.id AND ph.child=d.id AND a.consent AND ph.jpeg IS NOT NULL AND ph.status IN ('approved','normal','select')),'[]')) ORDER BY e.day DESC)
+      FROM public.mdx_photos ph WHERE ph.event_id=e.id AND ph.child=d.id AND a.consent AND ph.jpeg IS NOT NULL AND ph.status IN ('approved','normal','select')),'[]')) ORDER BY e.day DESC,e.start_at DESC NULLS LAST,e.id)
       FROM public.mdx_attendance a JOIN public.mdx_events e ON a.event_id=e.id WHERE a.child=d.id),'[]'),
-    'reports',coalesce((SELECT jsonb_agg(a.report ORDER BY e.day DESC) FROM public.mdx_attendance a JOIN public.mdx_events e ON a.event_id=e.id
+    'reports',coalesce((SELECT jsonb_agg(a.report||public.mdx_event_info(e) ORDER BY e.day DESC,e.start_at DESC NULLS LAST,e.id) FROM public.mdx_attendance a JOIN public.mdx_events e ON a.event_id=e.id
       WHERE a.child=d.id AND a.report IS NOT NULL AND (admin OR a.report->>'published'='true')),'[]'))
     || public.mdx_child_wallet(d.id)) ORDER BY d.name,d.id),'[]') INTO children
    FROM public.mdx_directory d WHERE admin OR d.owner_uid=u;
@@ -38,9 +45,9 @@ BEGIN
   SELECT coalesce(jsonb_agg(jsonb_build_object('id',r.id,'status',r.status,'at',r.at,'cost',r.cost,'item',r.item,
    'username',(SELECT username FROM public.mdx_staff s WHERE s.uid=r.volunteer LIMIT 1)) ORDER BY r.at DESC),'[]')
    INTO vr FROM public.mdx_requests r WHERE r.volunteer IS NOT NULL AND (admin OR r.volunteer=u);
-  FOR rec IN SELECT e.*,CASE WHEN admin THEN 'admin' ELSE s.role END AS myrole,s.grp,s.confirmed
+  FOR rec IN SELECT e.*,public.mdx_event_info(e) AS info,CASE WHEN admin THEN 'admin' ELSE s.role END AS myrole,s.grp,s.confirmed
    FROM public.mdx_events e LEFT JOIN public.mdx_staff s ON s.event_id=e.id AND s.uid=u AND s.active
-   WHERE admin OR s.uid=u ORDER BY e.day DESC,e.title LOOP
+   WHERE admin OR s.uid=u ORDER BY e.closed,e.day DESC,e.start_at NULLS LAST,e.title,e.venue,e.id LOOP
     assignments:='[]';sales:='[]';entries:='[]';
     IF admin THEN
      SELECT coalesce(jsonb_agg(jsonb_build_object('username',s.username,'role',s.role,'group',s.grp,'confirmed',s.confirmed,
@@ -60,7 +67,7 @@ BEGIN
     SELECT coalesce(jsonb_agg(jsonb_build_object('id',b.id,'memberId',b.child,'delta',b.delta,'kind',b.kind,'reason',b.reason,'at',b.at,
       'reversed',EXISTS(SELECT FROM public.mdx_book rev WHERE rev.undo=b.id)) ORDER BY b.at DESC),'[]')
       INTO entries FROM public.mdx_book b WHERE b.event_id=rec.id AND b.child IS NOT NULL AND b.undo IS NULL AND (admin OR b.actor=u);
-    events:=events||jsonb_build_array(jsonb_build_object('id',rec.id,'title',rec.title,'date',rec.day,'summary',rec.summary,'closed',rec.closed,
+    events:=events||jsonb_build_array(rec.info||jsonb_build_object('id',rec.id,'summary',rec.summary,'closed',rec.closed,
       'role',rec.myrole,'group',rec.grp,'confirmed',coalesce(rec.confirmed,false),'points',coalesce(round(public.mdx_service(rec.id,u),2),0),
       'assignments',assignments,'roster',roster,'sales',sales,'entries',entries));
   END LOOP;
