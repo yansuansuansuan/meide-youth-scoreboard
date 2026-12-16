@@ -27,6 +27,9 @@ try{
  const failures=[];page.on('pageerror',e=>failures.push(e.message));
  await page.goto('http://127.0.0.1:'+server.address().port+'/');
  await page.getByRole('heading',{name:'让每一次参与，都有迹可循。'}).waitFor();
+ assert.equal(await page.locator('a[href="#/profile"]').count(),0);
+ assert.match(await page.getByRole('link',{name:'注册家庭',exact:true}).getAttribute('href'),/\/member\/\?join=1$/);
+
  for(const width of [320,390,844,1280]){
    await page.setViewportSize({width,height:844});
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'public width '+width);
@@ -39,6 +42,10 @@ try{
  assert.equal(await page.getByRole('link',{name:'打开报名推文'}).getAttribute('href'),fixture.registrationUrl);
  assert.equal(await page.getByRole('heading',{name:'喔图直播',exact:true}).count(),0);
  assert.equal(await page.locator('a[href="https://example.com/unused-live"]').count(),0);
+ await page.goto('http://127.0.0.1:'+server.address().port+'/#/profile');
+ await page.getByRole('heading',{name:'到家庭会员查看成长记录',exact:true}).waitFor();
+ assert.equal(await page.locator('#profileSearchForm').count(),0);
+ assert.match(await page.getByRole('link',{name:'进入家庭会员',exact:true}).getAttribute('href'),/\/member\/$/);
  assert.deepEqual(failures,[]);
  console.log('PASS public navigation, four viewport widths, scoring outage isolated from homepage and registration');
 }finally{await browser.close();server.close();}
