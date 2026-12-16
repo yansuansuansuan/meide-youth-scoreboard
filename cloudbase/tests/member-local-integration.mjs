@@ -109,7 +109,27 @@ await staff.getByText('没有符合条件的家庭。',{exact:true}).waitFor();
 await staff.getByLabel('注册开始日期',{exact:true}).fill('2026-12-15');
 await staff.getByLabel('注册截止日期',{exact:true}).fill('2026-12-15');
 await staff.getByRole('button',{name:'查找家庭',exact:true}).click();
-await staff.getByText('注册于 2026-12-15',{exact:true}).waitFor();
+await staff.getByText('注册 2026-12-15',{exact:false}).waitFor();
+
+const dir=(uid,p_data)=>call(uid,'member_work',{p_action:'directory',p_data});
+await assert.rejects(dir('virtual-guardian',{school:'联调小学'}),/权限/);
+await assert.rejects(dir('virtual-vol',{school:'联调小学'}),/权限/);
+const target=(await call('virtual-staff','member_work',{p_action:'create_event',p_data:{title:'联调已到场活动',date:'2026-12-13'}})).id;
+await db.query("INSERT INTO public.mdx_attendance(event_id,child,grp,actor) SELECT $1,id,'红组','virtual-staff' FROM public.md_member_children WHERE owner_uid='virtual-guardian'",[target]);
+assert.equal((await dir('virtual-staff',{activityId:target,school:'联调小学',participation:'once',activeSince:'2026-12-13'})).families[0].activityCount,1);
+assert.equal((await dir('virtual-staff',{activityId:target,school:'联调小学',participation:'repeat'})).total,0);
+assert.equal((await dir('virtual-staff',{activityId:target,school:'联调小学',activeSince:'2026-12-14'})).total,0);
+assert.equal((await dir('virtual-staff',{school:'不相干学校',activityId:target})).total,0);
+assert.equal((await dir('virtual-staff',{school:'联调小学',psychologyUnset:true})).total,1);
+assert.equal((await dir('virtual-staff',{school:'联调小学',supportFormat:'private'})).total,0);
+await staff.getByText('更多筛选',{exact:true}).click();
+await staff.getByLabel('学校',{exact:true}).fill('不相干学校');
+await staff.getByRole('button',{name:'查找家庭',exact:true}).click();
+await staff.getByText('没有符合条件的家庭。',{exact:true}).waitFor();
+await staff.getByLabel('学校',{exact:true}).fill('联调小学');
+await staff.getByLabel('家庭到场次数',{exact:true}).selectOption('once');
+await staff.getByRole('button',{name:'查找家庭',exact:true}).click();
+await staff.getByText('到场 1 场 · 最近 2026-12-13',{exact:false}).waitFor();
 
 await call('virtual-staff','member_work',{p_action:'create_event',p_data:{title:'实际应选错的另一场',date:'2026-12-22'}});
 await staff.getByRole('button',{name:'活动管理',exact:true}).click();
