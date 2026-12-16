@@ -2,6 +2,7 @@
 """Build a member page with the original mascot optimized, never changing the shared artwork."""
 import argparse
 import base64
+import os
 from io import BytesIO
 from pathlib import Path
 from PIL import Image
@@ -33,6 +34,9 @@ def build(output, demo=False, portal='family'):
     if portal not in ('family','staff','volunteer'):
         raise ValueError('Unknown portal')
     source=source.replace('const PORTAL = "family";',f'const PORTAL = "{portal}";')
+    # Leave SMS disabled until the tenant's approved provider is actually configured.
+    if not demo and os.environ.get("MEIDE_PHONE_OTP_ENABLED")=="1":
+        source=source.replace('const FAMILY_SMS_ENABLED = false;', 'const FAMILY_SMS_ENABLED = true;')
     if demo:
         source=source.replace('const DEMO = false;','const DEMO = true;')
     Path(output).parent.mkdir(parents=True,exist_ok=True)
