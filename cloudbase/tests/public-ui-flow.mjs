@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 const assets=new Set(['home_head.jpg','mascot.png','card_total.jpg','card_activity.jpg','card_signup.jpg','card_intro.jpg','card_gallery.jpg','card_profile.jpg','signup_head.jpg']);
 const styles=new Set(['styles.css','home-card-fix.css','responsive-media.css','public-ui.css']);
-const fixture={announcement:'合成公告：报名入口独立于积分服务。',registrationUrl:'https://example.com/registration'};
+const fixture={announcement:'合成公告：报名入口独立于积分服务。',registrationUrl:'https://example.com/registration',photoLiveUrl:'https://example.com/unused-live'};
 const server=http.createServer(async(req,res)=>{
   const route=new URL(req.url,'http://localhost').pathname.slice(1);
   try{
@@ -37,6 +37,8 @@ try{
  await page.getByRole('link',{name:'查看活动与报名',exact:true}).click();
  await page.getByText(fixture.announcement,{exact:true}).waitFor();
  assert.equal(await page.getByRole('link',{name:'打开报名推文'}).getAttribute('href'),fixture.registrationUrl);
+ assert.equal(await page.getByRole('heading',{name:'喔图直播',exact:true}).count(),0);
+ assert.equal(await page.locator('a[href="https://example.com/unused-live"]').count(),0);
  assert.deepEqual(failures,[]);
  console.log('PASS public navigation, four viewport widths, scoring outage isolated from homepage and registration');
 }finally{await browser.close();server.close();}
