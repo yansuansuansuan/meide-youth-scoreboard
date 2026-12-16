@@ -78,13 +78,35 @@ async function directory(slot){
   const recency=select({month:'近 30 天',quarter:'近 90 天'},filters.recency,'不限时间');
   const support=select({article:supportFormats.article,workshop:supportFormats.workshop,private:supportFormats.private},filters.supportFormat,'不限方式');
   const sort=select({updated:'最近更新',newest:'最近注册',oldest:'最早注册',recentActivity:'最近到场'},filters.sort||'updated',null);
-  const advanced=node('details','',node('summary','','更多筛选'),box('stack',
+  const advanced=node('details','',node('summary','','更多筛选',passIcon('arrow')),box('stack',
     sub('孩子与来源'),box('two',field('学校',school),field('孩子年级',grade),field('孩子年龄段',age),field('注册来源',source)),
     sub('活动参与'),box('two',field('孩子到场场次',activity),field('家庭到场次数',participation),field('家庭最近到场',recency),field('儿童标签',tag)),
     sub('家长填写的意向'),box('two',field('服务意向',interest),field('咨询联系意向',psych),field('希望的支持方式',support)),
-    hint('组合条件需同时满足。学校、年级、标签和指定场次匹配同一个孩子；家庭到场次数按场次去重。')
+    hint('学校、年级、标签和场次须匹配同一个孩子。家庭到场次数按场次去重。')
   ));
   advanced.open=!!(filters.ageBand||filters.grade||filters.source||filters.interest||filters.tag||filters.psych||filters.school||filters.activityId||filters.participation||filters.recency||filters.supportFormat);
+  // Keep impossible combinations out of the query; never silently drop another filter.
+  function lockConflicts(){
+    const noVisits=participation.value==='none',noContact=['no','unset'].includes(psych.value);
+    activity.disabled=recency.disabled=noVisits;
+    participation.querySelector('[value=none]').disabled=!!(activity.value||recency.value);
+    support.disabled=noContact;
+    for(const opt of psych.options)if(['no','unset'].includes(opt.value))opt.disabled=!!support.value;
+    const notes=[];
+    if(noVisits)notes.push('暂无到场记录，不能选择场次和最近到场时间。');
+    else if(activity.value||recency.value)notes.push('如需查找未到场家庭，请先清空场次和到场时间。');
+    if(noContact)notes.push('未同意咨询联系，不筛选支持方式。');
+    else if(support.value)notes.push('选择支持方式时仅匹配已同意咨询联系的家庭。');
+    constraints.textContent=notes.join(' ');
+    constraints.hidden=!notes.length;
+  }
+  const constraints=hint('');constraints.setAttribute('role','status');
+  advanced.lastElementChild.append(constraints);
+  for(const el of [activity,recency,participation,psych,support])el.addEventListener('change',lockConflicts);
+  lockConflicts();
+  const find=submit('查找家庭');find.setAttribute('aria-label','查找家庭');
+  const reset=button('重置',()=>{page=0;filters={};return workspace()},'link');
+  const queryField=field('搜索',query);queryField.classList.add('query-field');queryField.append(passIcon('search'));
   function shiftDate(iso,days){const d=new Date(iso+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10)}
   const search=form(async()=>{
     const today=chinaToday(),range=dateRange.value;
@@ -96,23 +118,50 @@ async function directory(slot){
     if(['no','unset'].includes(psych.value)&&support.value){support.focus();throw new UserError('支持方式仅适用于同意咨询联系的家庭。')}
     filters={school:school.value.trim(),activityId:activity.value,participation:participation.value,recency:recency.value,supportFormat:support.value,query:query.value.trim(),ageBand:age.value,grade:grade.value,source:source.value,interest:interest.value,tag:tag.value,psych:psych.value,range,from:start,to:end,sort:sort.value};
     page=0;await fetchPage(0);results.scrollIntoView({block:'nearest',behavior:reduced()?'instant':'smooth'})
-  },field('搜索',query),box('two',field('注册日期',dateRange),field('排列顺序',sort)),dateFields,advanced,
-    actions(button('重置',()=>{page=0;filters={};return workspace()},'link'),submit('查找家庭')));
-  const findPanel=panel(box('panel-toolbar',h('查找家庭')),search);findPanel.classList.add('search-panel');
+  },queryField,field('注册日期',dateRange),field('排列顺序',sort),dateFields,advanced,actions(reset,find));
+  search.setAttribute('aria-label','查找家庭');
+  const findPanel=panel(search);findPanel.classList.add('search-panel');
   results.classList.add('result-panel');results.setAttribute('aria-live','polite');slot.append(findPanel,results);
   async function fetchPage(i){
+    const controls=Array.from(search.elements);
+    for(const el of controls)el.disabled=true;
+    search.setAttribute('aria-busy','true');
+    find.textContent='读取中…';results.inert=true;
+    results.setAttribute('aria-busy','true');
+    try{await drawPage(i)}
+    catch(error){
+      results.replaceChildren(hint('未能读取家庭档案，请重新查找。'));
+      throw error;
+    }finally{
+      results.inert=false;results.removeAttribute('aria-busy');
+      for(const el of controls)el.disabled=false;
+      find.textContent='查找家庭';search.removeAttribute('aria-busy');
+      lockConflicts();
+    }
+  }
+  async function drawPage(i){
     const res=await work('directory',{school:filters.school||null,activityId:filters.activityId||null,participation:filters.participation||null,supportFormat:filters.supportFormat||null,
       activeSince:filters.recency?shiftDate(chinaToday(),filters.recency==='month'?-29:-89):null,ageBand:filters.ageBand||null,grade:filters.grade||null,source:filters.source||null,interest:filters.interest||null,
       psychology:filters.psych==='unset'?null:tri(filters.psych||''),psychologyUnset:filters.psych==='unset',offset:i*50,query:filters.query||'',tag:filters.tag||'',registeredFrom:filters.from||null,registeredTo:filters.to||null,sort:filters.sort||'updated'});
     page=i;
     const prev=button('上一页',()=>fetchPage(page-1)),next=button('下一页',()=>fetchPage(page+1));
     prev.disabled=page===0;next.disabled=(page+1)*50>=res.total;
-    results.replaceChildren(line(h('家庭名册'),hint(res.total+' 户')),list(res.families.map(f=>
-      button(compact(sub(f.parentName),hint(f.children.map(c=>[c.name,c.grade,c.school].filter(Boolean).join(' · ')).join('　')),hint([
-        f.registeredDate?'注册 '+f.registeredDate:null,sourceOptions[f.source],f.activityCount?'到场 '+f.activityCount+' 场 · 最近 '+f.lastActivityDate:'暂无到场记录',
-        ...(f.interests||[]).map(k=>services[k])
-      ].filter(Boolean).join(' · '))),()=>familyDetail(f),'rowbutton')),'没有符合条件的家庭。'),
-      res.total>50?line(prev,hint('第 '+(page+1)+' 页'),next):'');
+    const labels=['家庭','孩子与学校','注册日期与来源','到场记录','服务意向'];
+    const head=box('family-head',...labels.map(t=>node('span','',t)));head.setAttribute('aria-hidden','true');
+    const rows=res.families.map(f=>{
+      const children=f.children.map(c=>[c.name,c.grade,c.school].filter(Boolean).join(' · '));
+      const registered=f.registeredDate?'注册 '+f.registeredDate:'注册日期未填';
+      const attendance=f.activityCount?'到场 '+f.activityCount+' 场 · 最近 '+f.lastActivityDate:'暂无到场记录';
+      const interests=(f.interests||[]).map(k=>services[k]).filter(Boolean).join('、')||'未填意向';
+      const cells=box('family-cells',sub(f.parentName),text(children.join('\n')||'暂无孩子资料'),
+        compact(text(registered),hint(sourceOptions[f.source]||'未填来源')),text(attendance),text(interests),passIcon('next'));
+      const b=button(cells,()=>familyDetail(f),'rowbutton');
+      b.setAttribute('aria-label',labels.map((name,j)=>name+'：'+cells.children[j].textContent).join('，'));
+      return b;
+    });
+    results.replaceChildren(box('record-heading',h('家庭名册'),node('span','family-total',res.total+' 户')),
+      rows.length?box('family-table',head,...rows):hint('没有符合条件的家庭。'),
+      ...(res.total>50?[line(prev,hint('第 '+(page+1)+' 页'),next)]:[]));
   }
   await fetchPage(page);
 }
@@ -155,24 +204,37 @@ function volunteerProfile(slot){
   const history=data.volunteerHistory||(data.events||[]).filter(e=>e.confirmed);
   const upcoming=(data.events||[]).filter(e=>!e.closed&&e.date>=chinaToday())
     .sort((a,b)=>a.date.localeCompare(b.date)||String(a.startTime||'99:99').localeCompare(String(b.startTime||'99:99')));
-  const metrics=box('vol-profile-metrics',compact(hint('可用积分'),node('strong','big',String(data.volunteerPoints??0))),
-    compact(hint('已参加活动'),node('strong','big',String(history.length))));
-  const points=panel(box('panel-toolbar',compact(eyebrow('志愿服务'),h(data.volunteerName?'你好，'+data.volunteerName:'我的服务记录')),
-    button('查看积分明细',()=>{tab='wallet';return workspace()},'link')),metrics);
+  const metrics=box('vol-profile-metrics',compact(node('strong','big',String(data.volunteerPoints??0)),hint('可用积分')),
+    compact(node('strong','big',String(history.length)),hint('已参加活动')));
+  const trace=button('查看积分明细',()=>{tab='wallet';return workspace()},'link');trace.append(passIcon('go'));
+  const points=panel(box('panel-toolbar',h(data.volunteerName?'你好，'+data.volunteerName:'我的服务记录'),trace),metrics);
   points.classList.add('vol-profile-hero');
-  const records=panel(h('我参加的活动'),list(history.map(e=>box('vol-profile-row',compact(box('record-heading',sub(e.title),
-    node('span','role-chip',[roles[e.role],e.group].filter(Boolean).join(' · '))),hint(eventLabel(e,false))),node('strong','num',String(e.points??0)+' 分'))),'还没有已确认的服务记录。'));
+  function serviceMeta(e){
+    return box('when-where',eventClock(e)?box('meta',passIcon('time'),text(eventClock(e))):null,
+      e.venue?box('meta',passIcon('place'),text(e.venue)):null,e.closed?text('已结束'):null);
+  }
+  function serviceDate(e,tile=false){
+    const [year,month,day]=e.date.split('-');
+    const label=(year!==chinaToday().slice(0,4)?year+'年':'')+Number(month)+'月';
+    const date=tile?node('time','service-date',node('span','',label),node('strong','',day)):node('time','',label+Number(day)+'日');
+    date.dateTime=e.date;date.setAttribute('aria-label',e.date);return date;
+  }
+  const badge=e=>node('span','role-chip',[roles[e.role],e.group].filter(Boolean).join(' · '));
+  const records=panel(h('我参加的活动'),list(history.map(e=>box('vol-profile-row',serviceDate(e,true),
+    compact(box('record-heading',sub(e.title),badge(e)),serviceMeta(e)),node('strong','num',String(e.points??0)+' 分'))),'还没有已确认的服务记录。'));
+  records.classList.add('service-history');
   const next=upcoming[0];
-  const upcomingPanel=next?panel(compact(eyebrow('下一场已安排活动'),box('record-heading',h(next.title),node('span','role-chip',roles[next.role]||'')),hint(eventLabel(next,false))),
-    box('upcoming-actions',button('进入现场工作',()=>{eventId=next.id;section='roster';tab='events';return workspace()},''))):
-    panel(h('近期安排'),hint('接到新安排后，会显示在这里。'),(data.events||[]).some(e=>!e.closed)?button('查看现场工作',()=>{tab='events';return workspace()},'sub'):null);
+  const start=button('进入现场工作',()=>{eventId=next.id;section='roster';tab='events';return workspace()},'enter-work');start.append(passIcon('go'));
+  const upcomingPanel=next?panel(compact(box('meta',passIcon('date'),serviceDate(next),text('下一场已安排活动')),
+    box('record-heading',h(next.title),badge(next)),serviceMeta(next)),box('upcoming-actions',start)):
+    panel(h('近期安排'),hint('暂时没有新安排。'),(data.events||[]).some(e=>!e.closed)?button('查看现场工作',()=>{tab='events';return workspace()},'sub'):null);
   upcomingPanel.classList.add('vol-profile-next');
   slot.append(box('vol-profile-grid',points,upcomingPanel),records);
 }
 function wallet(slot){
   const item=need(),cost=number();
   slot.append(panel(box('panel-toolbar',compact(hint('可用积分'),node('strong','big',data.volunteerPoints)),button('申请兑换',()=>sheet('申请兑换',hint('与管理员核实奖品和所需积分，申请后等待审核。'),
-    form(()=>update('vol_redeem',{cost:+cost.value,item:item.value.trim()}),field('奖品',item),field('积分',cost),submit('提交申请'))))),requests(data.volunteerRequests)),panel(h('积分流水'),ledger(data.volunteerLedger)));
+    form(()=>update('vol_redeem',{cost:+cost.value,item:item.value.trim()}),field('奖品',item),field('积分',cost),submit('提交申请'))))),h('兑换记录'),requests(data.volunteerRequests)),panel(h('积分流水'),ledger(data.volunteerLedger)));
 }
 function eventClock(e){
   return [e.startTime,e.endTime].filter(Boolean).join('–');
@@ -218,6 +280,10 @@ function passIcon(kind){
   p.setAttribute('d',{
     date:'M7 5H5Q3 5 3 7V19Q3 21 5 21H19Q21 21 21 19V7Q21 5 19 5H7M7 3V7M17 3V7M3 10H21M8 14H10M14 14H16M8 17H10',
     place:'M19.5 10C19.5 16 12 22 12 22S4.5 16 4.5 10A7.5 7.5 0 0 1 19.5 10M14.5 10A2.5 2.5 0 1 1 9.5 10A2.5 2.5 0 1 1 14.5 10',
+    time:'M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0M12 7v5l3 2',
+    go:'M3 12H21M14 5L21 12L14 19',
+    next:'M9 5L16 12L9 19',
+    search:'M17 10a7 7 0 1 1-14 0a7 7 0 1 1 14 0M15 15L21 21',
     check:'M4 13L10 19L20 5',
     arrow:'M7 9L12 14L17 9',
     role:'M5 5H19Q21 5 21 7V19Q21 21 19 21H5Q3 21 3 19V7Q3 5 5 5M9 3V7M15 3V7M14 13A2 2 0 1 1 10 13A2 2 0 1 1 14 13M8 18Q12 13.5 16 18'
