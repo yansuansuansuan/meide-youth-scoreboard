@@ -25,7 +25,6 @@ FILES = [
     "admin.js",
     "admin.css",
     "supabase-config.js",
-    "scoreboard-preview.html",
 ]
 DIRS = ["assets", "data"]
 
@@ -67,7 +66,7 @@ def main() -> int:
             rendered = entry.read_text(encoding='utf-8')
             if 'const DEMO = false;' not in rendered or f'const PORTAL = "{portal}";' not in rendered:
                 raise RuntimeError(f'Invalid production portal mode: {folder}')
-            if any(marker in rendered for marker in ('id="demoRole"', 'id="demoReset"', 'const DEMO = true;')):
+            if any(marker in rendered for marker in ('id="demoRole"', 'id="demoReset"', 'const DEMO = true;', '/preview-api.js', 'preview-parent', '虚构资料，不连接正式系统')):
                 raise RuntimeError(f'Demo controls leaked into production: {folder}')
             copied += sum(1 for path in (BUILD / folder).rglob('*') if path.is_file())
     print(BUILD)
