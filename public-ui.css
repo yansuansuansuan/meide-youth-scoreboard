@@ -62,9 +62,8 @@ body{min-height:100svh;display:flex;flex-direction:column}
 .content-pad{padding:0 0 24px}
 .public-status{padding:clamp(28px,8vw,80px) 0;max-width:690px}
 .signup-page,.gallery-page{min-height:0;background:none}
-.signup-options,.intro-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(22px,4vw,64px)}
+.intro-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(22px,4vw,64px)}
 .signup-options{margin-top:32px}
-.signup-options section+section{border-left:1px solid var(--line);padding-left:clamp(20px,4vw,60px)}
 .notice,.card,.photo-card,.profile-search-form,.main-box,.profile-search-empty{border:1px solid var(--line);border-radius:16px;background:white;box-shadow:none}
 .notice{padding:24px;background:#edf6d2;border:0}
 .notice p,.intro-grid p{white-space:pre-line;overflow-wrap:anywhere;line-height:1.8;margin:12px 0 0}
@@ -131,8 +130,7 @@ body{min-height:100svh;display:flex;flex-direction:column}
  .home-guide>div{display:contents}
  .home-guide a{gap:7px;padding:6px 0;font-size:16px;min-height:62px}
  .home-guide .pub-icon{width:20px}.home-guide .ico-arrow{width:16px}
- .signup-options,.intro-grid{grid-template-columns:1fr;gap:24px}
- .signup-options section+section{border-left:0;border-top:1px solid var(--line);padding:20px 0}
+ .intro-grid{grid-template-columns:1fr;gap:24px}
  .work-links a{padding-inline:8px;font-size:13px}
  #app:has(.public-home){flex:none}.site-footer{padding-block:14px}
  .stat-grid{gap:6px}.stat{padding:12px 6px;font-size:13px;text-align:center}
