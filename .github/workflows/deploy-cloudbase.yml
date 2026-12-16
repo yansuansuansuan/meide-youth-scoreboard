@@ -93,6 +93,8 @@ jobs:
         run: python cloudbase/run_migrations.py
 
       - name: Build public site and admin bundle
+        env:
+          MEIDE_PHONE_OTP_ENABLED: ${{ vars.MEIDE_PHONE_OTP_ENABLED == '1' && '1' || '0' }}
         run: python cloudbase/prepare_site.py
 
       - name: Deploy public API function
