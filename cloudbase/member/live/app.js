@@ -109,6 +109,7 @@ async function enter(){
   try{await loadPortal()}catch(e){if(!token)throw e;showReload('当前无法读取资料，请稍后重新加载。');throw e}
 }
 function login(){
+  const joining=PORTAL==='family'&&new URLSearchParams(location.search).get('join')==='1';
   const user=input('text','',{required:true,autocomplete:'username',maxLength:100,autocapitalize:'none',id:'username'});
   const pass=input('password','',{required:true,autocomplete:'current-password',id:'password'});
   const info={family:['孩子的成长空间','查看参与记录、成长报告和公益积分。'],volunteer:['活动工作台','按本场分工，记录孩子的参与和表现。'],staff:['会员管理','查找家庭，统筹活动，审核成长记录。']}[PORTAL];
@@ -118,8 +119,9 @@ function login(){
     const j=await request('/auth/v2/signin/username',{username:user.value.trim(),password:pass.value},true);
     pass.value='';token=j.access_token||j.data?.session?.access_token;
     if(!token)throw new UserError('登录失败，请检查账号。');await enter();
-  },field('用户名',user),field('密码',pass),submit('登录'),hint('请使用已开通的账号。首次使用或忘记密码，请联系活动工作人员。'));
-  app.replaceChildren(box('login enter',box('welcome',img,title(info[0]),hint(info[1])),panel(h(portals[PORTAL][0]+'登录'),f,nav)));
+  },field('用户名',user),field('密码',pass),submit('登录'),hint(joining?'请先向活动工作人员领取家长账号。首次登录后，按提示填写家长信息和孩子资料。':'请使用已开通的账号。忘记密码请联系活动工作人员。'));
+  const registerLink=PORTAL==='family'?Object.assign(node('a','family-register-link',joining?'已有家庭档案？返回登录':'第一次参加？注册家庭'),{href:joining?'/member/':'/member/?join=1'}):null;
+  app.replaceChildren(box('login enter',box('welcome',img,title(joining?'注册家庭':info[0]),hint(joining?'首次建档，一个账号可以关联多个孩子。':info[1])),panel(h(joining?'用家长账号开始建档':portals[PORTAL][0]+'登录'),f,registerLink,nav)));
 }
 function boot(){
   window.addEventListener('pagehide',()=>stopMedia());
