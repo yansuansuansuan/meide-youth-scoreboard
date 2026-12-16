@@ -66,30 +66,43 @@ async function directory(slot){
   const age=select(ages,filters.ageBand,'全部年龄'),interest=select(services,filters.interest,'全部活动');
   const psych=select({yes:'愿意联系',no:'不需要'},filters.psych,'全部意向'),tag=select(tagOptions,filters.tag,'全部标签');
   const results=panel(hint('正在读取家庭档案…'));
-  const advanced=node('details','',node('summary','','筛选条件'),box('two',field('儿童标签',tag),field('孩子年龄',age),field('服务意向',interest),field('咨询联系意向',psych)));
-  advanced.open=!!(filters.ageBand||filters.interest||filters.tag||filters.psych);
-  const search=form(async()=>{filters={query:query.value.trim(),ageBand:age.value,interest:interest.value,tag:tag.value,psych:psych.value};page=0;await fetchPage(0);results.scrollIntoView({block:'nearest',behavior:reduced()?'instant':'smooth'})},
-    field('搜索',query),advanced,
+  const dateRange=select({week:'近 7 天',month:'近 30 天',calendar:'本月',custom:'自定义日期'},filters.range||'','不限日期');
+  const from=input('date',filters.from||'',{max:chinaToday()}),to=input('date',filters.to||'',{max:chinaToday()});
+  const dateFields=box('two',field('注册开始日期',from),field('注册截止日期',to));
+  dateFields.hidden=dateRange.value!=='custom';
+  dateRange.onchange=()=>{dateFields.hidden=dateRange.value!=='custom'};
+  const grade=select(grades,filters.grade,'全部年级'),source=select(sourceOptions,filters.source,'全部来源');
+  const sort=select({updated:'最近更新',newest:'最近注册',oldest:'最早注册'},filters.sort||'updated',null);
+  const advanced=node('details','',node('summary','','更多筛选'),box('two',field('儿童标签',tag),field('孩子年龄段',age),field('孩子年级',grade),field('注册来源',source),field('服务意向',interest),field('咨询联系意向',psych)));
+  advanced.open=!!(filters.ageBand||filters.grade||filters.source||filters.interest||filters.tag||filters.psych);
+  function shiftDate(iso,days){const d=new Date(iso+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10)}
+  const search=form(async()=>{
+    const today=chinaToday(),range=dateRange.value;
+    const start=range==='custom'?from.value:range==='week'?shiftDate(today,-6):range==='month'?shiftDate(today,-29):range==='calendar'?today.slice(0,7)+'-01':'';
+    const end=range==='custom'?to.value:range?today:'';
+    if(range==='custom'&&!start&&!end){from.focus();throw new UserError('请选择至少一个注册日期。')}
+    if(start&&end&&start>end){to.focus();throw new UserError('注册起始日期不能晚于截止日期。')}
+    filters={query:query.value.trim(),ageBand:age.value,grade:grade.value,source:source.value,interest:interest.value,tag:tag.value,psych:psych.value,range,from:start,to:end,sort:sort.value};
+    page=0;await fetchPage(0);results.scrollIntoView({block:'nearest',behavior:reduced()?'instant':'smooth'})
+  },field('搜索',query),box('two',field('注册日期',dateRange),field('排列顺序',sort)),dateFields,advanced,
     actions(button('重置',()=>{page=0;filters={};return workspace()},'link'),submit('查找家庭')));
   const findPanel=panel(h('查找家庭'),search);findPanel.classList.add('search-panel');
   results.classList.add('result-panel');results.setAttribute('aria-live','polite');slot.append(findPanel,results);
   async function fetchPage(i){
-    let res;
-    const common={ageBand:filters.ageBand||null,interest:filters.interest||null,psychology:tri(filters.psych||''),offset:i*50};
-    if(filters.query||filters.tag)res=await work('directory',{...common,query:filters.query||'',tag:filters.tag||''});
-    else res=await rpc('member_search',{p_age_band:common.ageBand,p_interest:common.interest,p_psychology:common.psychology,p_offset:common.offset});
+    const res=await work('directory',{ageBand:filters.ageBand||null,grade:filters.grade||null,source:filters.source||null,interest:filters.interest||null,
+      psychology:tri(filters.psych||''),offset:i*50,query:filters.query||'',tag:filters.tag||'',registeredFrom:filters.from||null,registeredTo:filters.to||null,sort:filters.sort||'updated'});
     page=i;
     const prev=button('上一页',()=>fetchPage(page-1)),next=button('下一页',()=>fetchPage(page+1));
     prev.disabled=page===0;next.disabled=(page+1)*50>=res.total;
     results.replaceChildren(line(h('家庭名册'),hint(res.total+' 户')),list(res.families.map(f=>
-      button(compact(sub(f.parentName),hint(f.children.map(c=>c.name+' · '+c.grade).join('　'))),()=>familyDetail(f),'rowbutton')),'没有符合条件的家庭。'),
+      button(compact(sub(f.parentName),hint(f.children.map(c=>c.name+' · '+c.grade).join('　')),f.registeredDate?hint('注册于 '+f.registeredDate):null),()=>familyDetail(f),'rowbutton')),'没有符合条件的家庭。'),
       res.total>50?line(prev,hint('第 '+(page+1)+' 页'),next):'');
   }
   await fetchPage(page);
 }
 function familyDetail(f){
   const link=node('a','',f.parentContact);link.href='tel:'+f.parentContact.replace(/[^+0-9]/g,'');
-  sheet(f.parentName+'的家庭',link,hint('来源：'+(sourceOptions[f.source]||'未填写')),text((f.interests||[]).map(k=>services[k]).join('、')||'未选择服务意向'),
+  sheet(f.parentName+'的家庭',link,f.registeredDate?hint('注册日期：'+f.registeredDate):null,hint('来源：'+(sourceOptions[f.source]||'未填写')),text((f.interests||[]).map(k=>services[k]).join('、')||'未选择服务意向'),
     hint(f.psychologyInterest===true?['同意联系',supportTopics[f.supportTopic],supportFormats[f.supportFormat]].filter(Boolean).join(' · '):'未授权咨询联系'),
     ...f.children.map(c=>{
       const d=data.children.find(x=>x.memberId===c.memberId);
