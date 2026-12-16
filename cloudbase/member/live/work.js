@@ -95,24 +95,36 @@ function volunteerEvents(slot){
   if(!e){slot.append(panel(h('还没有安排给你的活动'),
     text('不用在这里报名。负责人为你分配岗位后，重新打开工作台就能看到。')));return}
   eventId=e.id;
-  const pick=select(all.map(x=>[x.id,x.date+' · '+x.title+(x.closed?'（已结束）':'')]),e.id,null);
-  pick.onchange=()=>{if(working){pick.value=eventId;return}eventId=pick.value;section='roster';workspace()};
-  const assignment=({'sign':'现场签到','lead':'带队：'+(e.group||'本组'),'stall':'摊位收款'})[e.role]||'岗位待确认';
+  const roleName={sign:'现场签到',lead:'带队',stall:'摊位收款'};
+  const label=x=>x.date+' · '+x.title+(x.closed?'（已结束）':'');
+  const choose=x=>{eventId=x.id;section='roster';return workspace()};
+  const pick=select(all.map(x=>[x.id,label(x)]),e.id,null);
+  pick.onchange=()=>{if(working){pick.value=e.id;return}const x=all.find(a=>a.id===pick.value);if(x)choose(x)};
+  const assigned=Object.entries(roleName).filter(([k])=>all.some(a=>a.role===k));
+  const rolePick=select(assigned,e.role,null);
+  rolePick.onchange=()=>{
+    if(working){rolePick.value=e.role;return}
+    const chosen=rolePick.value;
+    const x=upcoming.find(a=>a.role===chosen)||all.find(a=>a.role===chosen&&!a.closed)||all.find(a=>a.role===chosen);
+    if(x)choose(x);
+  };
+  const assignment=(roleName[e.role]||'岗位待确认')+(e.role==='lead'&&e.group?' · '+e.group:'');
   const lead=e.role==='lead',stallRole=e.role==='stall',signer=e.role==='sign';
-  const identity=panel(eyebrow(e.date===today?'今天的活动':'当前活动'),h(e.title),text(e.date+' · 我的岗位：'+assignment),
-    e.summary?hint(e.summary):null,all.length>1?field('切换活动',pick):null);
+  const identity=panel(box('two vol-selectors',field('选择活动',pick),field('选择岗位',rolePick)),
+    hint('只显示负责人安排给你的活动和岗位。切换到其他活动的岗位时，活动会一起切换。'),
+    box('vol-current stack compact',eyebrow(e.date===today?'今天的活动':'当前活动'),h(e.title),
+      text(e.date+' · '+assignment),e.summary?hint(e.summary):null));
   slot.append(identity);
   if(e.closed){slot.append(panel(h('活动已结束'),text('不能再签到或补录。需要更正请联系现场负责人。')));}
   else if(signer||lead){
     slot.append(panel(h('下一步：给到场孩子签到'),
       text('请家长打开「会员码」。确认名字和小组，再点「确认到场」。'),
-      actions(button('开始签到',()=>scan(e),'')),
-      compact(button('没有会员码？临时登记',()=>temporary(e),'link'),
-        hint('仅在孩子还没有会员码时使用。生成临时编号后交给家长，由家长在家庭会员页关联。'))));
+      box('vol-actions',button('开始签到',()=>scan(e),''),button('没有会员码，临时登记',()=>temporary(e))),
+      hint('临时登记生成的编号交给家长，由家长在家庭会员页关联。')));
   }else if(stallRole){
     slot.append(panel(h('下一步：登记已收到的钱'),
       text('线下收款后再填写商品、数量和实收金额。这里只记账，不会替你收钱。'),
-      actions(button('登记一笔收款',()=>sale(e,false),''))));
+      box('vol-actions',button('登记一笔收款',()=>sale(e,false),''))));
   }else{slot.append(panel(h('岗位还没确认'),text('请联系现场负责人。')));return}
   if(lead){
     const view=section==='book'?'book':'roster';
