@@ -93,10 +93,13 @@ CREATE FUNCTION public.mdx_search(p jsonb) RETURNS jsonb LANGUAGE plpgsql STABLE
 DECLARE q text:=lower(btrim(coalesce(p->>'query',''))); age_band text:=nullif(p->>'ageBand',''); grade_filter text:=nullif(p->>'grade','');
  tag text:=nullif(p->>'tag',''); interest text:=nullif(p->>'interest',''); psych boolean:=nullif(p->>'psychology','')::boolean; result jsonb;
  source_filter text:=nullif(p->>'source',''); sort_by text:=coalesce(nullif(p->>'sort',''),'updated');
+ school_filter text:=lower(btrim(coalesce(p->>'school','')));
+ event_filter uuid:=nullif(p->>'activityId','')::uuid; participation text:=nullif(p->>'participation','');
+ support_filter text:=nullif(p->>'supportFormat',''); recent_since date:=nullif(p->>'activeSince','')::date;
  from_text text:=nullif(p->>'registeredFrom',''); to_text text:=nullif(p->>'registeredTo',''); from_day date; to_day date;
 BEGIN
  IF (public.member_context()->>'staff')::boolean IS NOT TRUE THEN RAISE EXCEPTION '无会员库权限' USING ERRCODE='42501'; END IF;
- IF length(q)>100 THEN RAISE EXCEPTION '请缩短关键词'; END IF;
+ IF greatest(length(q),length(school_filter))>100 THEN RAISE EXCEPTION '请缩短关键词'; END IF;
  IF (from_text IS NOT NULL AND from_text !~ '^\d{4}-\d{2}-\d{2}$') OR (to_text IS NOT NULL AND to_text !~ '^\d{4}-\d{2}-\d{2}$') THEN RAISE EXCEPTION '请选择有效的注册日期'; END IF;
  from_day:=from_text::date; to_day:=to_text::date;
  IF from_day IS NOT NULL AND to_day IS NOT NULL AND from_day>to_day THEN RAISE EXCEPTION '注册起始日期不能晚于截止日期'; END IF;
@@ -105,17 +108,32 @@ BEGIN
     public.md_live_children(f.children,(now() AT TIME ZONE 'Asia/Shanghai')::date) AS kids
   FROM public.md_families f JOIN public.md_profiles r ON r.uid=f.owner_uid AND r.role='pending'
   WHERE (interest IS NULL OR interest=ANY(f.interests)) AND (psych IS NULL OR f.psychology_interest=psych)
+    AND (p->>'psychologyUnset' IS DISTINCT FROM 'true' OR f.psychology_interest IS NULL)
     AND (source_filter IS NULL OR f.source=source_filter)
+    AND (support_filter IS NULL OR (f.psychology_interest IS TRUE AND f.support_format=support_filter))
     AND (from_day IS NULL OR f.registered_at>=from_day::timestamp AT TIME ZONE 'Asia/Shanghai')
     AND (to_day IS NULL OR f.registered_at<(to_day+1)::timestamp AT TIME ZONE 'Asia/Shanghai')
- ), matches AS (
+ ), matches_kids AS (
   SELECT f.* FROM people f WHERE EXISTS(SELECT FROM jsonb_array_elements(f.kids) c
    LEFT JOIN public.mdx_tags t ON t.child=(c->>'memberId')::uuid WHERE
     (age_band IS NULL OR c->>'ageBand'=age_band) AND (grade_filter IS NULL OR c->>'grade'=grade_filter)
+    AND (school_filter='' OR strpos(lower(coalesce(c->>'school','')),school_filter)>0)
     AND (tag IS NULL OR tag=ANY(t.tags))
+    AND (event_filter IS NULL OR EXISTS(SELECT FROM public.mdx_attendance a WHERE a.child=(c->>'memberId')::uuid AND a.event_id=event_filter))
     AND (q='' OR strpos(lower(concat_ws(' ',f.parent_name,f.parent_contact,c->>'name',c->>'school',c->>'grade')),q)>0 OR lower(c->>'memberCode')=q))
+ ), matches AS (
+  SELECT f.*,hist.event_count,hist.last_activity FROM matches_kids f CROSS JOIN LATERAL (
+   SELECT count(DISTINCT e.id) AS event_count,max(e.day) AS last_activity
+   FROM jsonb_array_elements(f.kids) c JOIN public.mdx_attendance a ON a.child=(c->>'memberId')::uuid
+    JOIN public.mdx_events e ON e.id=a.event_id
+  ) hist
+  WHERE (recent_since IS NULL OR hist.last_activity>=recent_since)
+   AND (participation IS NULL OR (participation='none' AND hist.event_count=0)
+     OR (participation='once' AND hist.event_count=1) OR (participation='repeat' AND hist.event_count>=2)
+     OR (participation='any' AND hist.event_count>=1))
  ), ordered AS (
   SELECT *,row_number() OVER (ORDER BY
+    CASE WHEN sort_by='recentActivity' THEN last_activity END DESC NULLS LAST,
     CASE WHEN sort_by='oldest' THEN registered_at END ASC NULLS LAST,
     CASE WHEN sort_by='newest' THEN registered_at END DESC NULLS LAST,
     updated_at DESC,owner_uid) AS display_order FROM matches
@@ -123,6 +141,7 @@ BEGIN
  SELECT jsonb_build_object('total',(SELECT count(*) FROM matches),'families',coalesce(jsonb_agg(jsonb_build_object(
    'parentName',parent_name,'parentContact',parent_contact,'source',source,'childCount',jsonb_array_length(kids),
    'registeredDate',to_char(registered_at AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD'),
+   'activityCount',event_count,'lastActivityDate',last_activity,
    'interests',interests,'psychologyInterest',psychology_interest,
    'supportTopic',CASE WHEN psychology_interest THEN support_topic END,'supportFormat',CASE WHEN psychology_interest THEN support_format END,
    'children',(SELECT jsonb_agg((c-'memberCode')||jsonb_build_object('tags',coalesce(t.tags,'{}')) ORDER BY i)
