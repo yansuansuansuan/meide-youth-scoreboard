@@ -11,7 +11,7 @@ const db=new PGlite();const build=path.resolve(process.env.MEMBER_BUILD||path.jo
 const mig='cloudbase/migrations';
 for(const f of ['cloudbase/tests/member-auth-stub.sql',...(await readdir(mig)).sort().filter(f=>f.endsWith('.sql')&&!f.includes('seed')).map(f=>mig+'/'+f)])await db.exec(await readFile(f,'utf8'));
 const api={
-  member_register_self:['select public.member_register_self() as v',[]],
+  member_request_activation:['select public.member_request_activation() as v',[]],
   member_context:['select public.member_context() as v',[]],
   member_get_own:['select public.member_get_own() as v',[]],
   member_enable_parent:['select public.member_enable_parent($1) as v',['p_username']],
@@ -29,14 +29,13 @@ async function call(uid,name,data={}){
 }
 
 await db.exec(`
- ALTER TABLE auth.users ADD COLUMN email text, ADD COLUMN email_verified boolean, ADD COLUMN user_metadata jsonb;
+ ALTER TABLE auth.users ADD COLUMN phone_number varchar, ADD COLUMN user_metadata jsonb;
  ALTER TABLE auth.users ALTER COLUMN username DROP NOT NULL;
- INSERT INTO auth.users(sub,username,email,email_verified,user_metadata)
-   VALUES('unverified','unverified','unverified@example.invalid',false,'{"email_verified":true,"role":"admin"}'),
-   ('no-mail','no-mail','',true,null),('virtual-guardian',null,'parent@example.invalid',false,'{"role":"admin"}'),
-   ('preapproved','old-user',null,false,null),('staff','staff','staff@example.invalid',true,null),
-   ('vol','vol','vol@example.invalid',true,null),('assigned','assigned','assigned@example.invalid',true,null),
-   ('revoked','revoked','revoked@example.invalid',true,null);
+ INSERT INTO auth.users(sub,username,phone_number,user_metadata)
+   VALUES('metadata-only','metadata-only',null,'{"phone_number":"19900000001","phone_verified":true,"role":"admin"}'),
+   ('no-phone','no-phone','',null),('preapproved','old-user',null,null),
+   ('staff','staff','+86 19900000003',null),('vol','vol','+86 19900000004',null),('assigned','assigned','+86 19900000005',null),
+   ('revoked','revoked','+86 19900000006',null);
  INSERT INTO public.md_profiles(uid,name,role) VALUES('staff','甲','admin'),('vol','乙','volunteer'),('revoked','丙','pending');
  INSERT INTO public.md_children(id,name) VALUES('legacy-same-name','虚构联调孩子1');
  INSERT INTO public.md_activities(id,name,date) VALUES('legacy-event','历史活动','2026-12-01');
@@ -46,14 +45,14 @@ const event=(await call('staff','member_work',{p_action:'create_event',p_data:{t
 await call('staff','member_work',{p_action:'assign',p_data:{username:'assigned',eventId:event,role:'sign'}});
 await call('staff','member_enable_parent',{p_username:'old-user'});
 const deny=e=>e.code==='42501';
-for(const uid of ['','absent','unverified','no-mail','virtual-guardian','staff','vol','assigned','revoked']){
- await assert.rejects(call(uid,'member_register_self'),deny);
+for(const uid of ['','absent','metadata-only','no-phone','virtual-guardian','staff','vol','assigned','revoked']){
+ await assert.rejects(call(uid,'member_request_activation'),deny);
 }
 await call('staff','member_work',{p_action:'assign',p_data:{username:'assigned',eventId:event,role:'remove'}});
-await assert.rejects(call('assigned','member_register_self'),deny);
-await db.exec('SET ROLE anon');await assert.rejects(db.query('select public.member_register_self()'),deny);await db.exec('RESET ROLE');
+await assert.rejects(call('assigned','member_request_activation'),deny);
+await db.exec('SET ROLE anon');await assert.rejects(db.query('select public.member_request_activation()'),deny);await db.exec('RESET ROLE');
 assert.equal((await db.query('select count(*)::int n from public.md_member_access')).rows[0].n,1);
-console.log('PASS anonymous, missing, unverified, metadata-only, existing roles, former staff and revoked accounts cannot self-enable');
+console.log('PASS anonymous, missing, metadata-only, existing roles, former staff and revoked accounts cannot even request activation');
 const server=http.createServer(async (req,res)=>{
  const pp=new URL(req.url,'http://localhost').pathname;const target=path.join(build,decodeURIComponent(pp),pp.endsWith('/')?'index.html':'');
  try {
@@ -81,12 +80,12 @@ async function open(route,width){
   if(req.method()==='OPTIONS')return reply({});
   try {
    const data=req.postDataJSON(),path=u.pathname;
-   const username='parent@example.invalid';
+   const username='+86 19900000002';
    if(path.startsWith('/auth/')){
     authEvents.push(path);
     if(path==='/auth/v2/signin/username'){assert.equal(data.username,'old-user');return reply({access_token:'preapproved'})}
     if(path==='/auth/v1/verification'){
-      assert.deepEqual(data,{email:username,usage:'email'});
+      assert.deepEqual(data,{phone_number:username});
       return reply({verification_id:'test-'+(++challenge),is_user:created});
     }
     if(path==='/auth/v1/verification/verify'){
@@ -96,8 +95,8 @@ async function open(route,width){
     if(created){
       assert.equal(path,'/auth/v1/signin');assert.deepEqual(data,{username,verification_token:'proof-token'});
     }else{
-      assert.equal(path,'/auth/v1/signup');assert.deepEqual(data,{email:username,verification_token:'proof-token',verification_code:'001122'});
-      await db.query("update auth.users set email_verified=true where sub='virtual-guardian'");
+      assert.equal(path,'/auth/v1/signup');assert.deepEqual(data,{phone_number:username,verification_token:'proof-token',verification_code:'001122'});
+      await db.query("insert into auth.users(sub,username,phone_number,user_metadata) values ('virtual-guardian',null,$1,$2::jsonb)",[username,JSON.stringify({role:"admin"})]);
       created=true;
     }
     return reply({access_token:'virtual-guardian'});
@@ -105,7 +104,7 @@ async function open(route,width){
    const uid=req.headers()['authorization'].slice(7),name=path.split('/').at(-1);
    assert(['virtual-guardian','preapproved'].includes(uid));
    assert(api[name]);
-   if(name==='member_register_self')assert.deepEqual(data,{});
+   if(name==='member_request_activation')assert.deepEqual(data,{});
    return reply(await call(uid,name,data));
   }catch(e){harness.push(e.message);return reply({message:'操作未完成'},400)}
  });
@@ -113,9 +112,9 @@ async function open(route,width){
  return page;
 }
 async function verify(p,wrong=false){
- await p.getByLabel('家长邮箱').fill('parent@example.invalid');
+ await p.getByLabel('手机号').fill('19900000002');
  await p.getByRole('button',{name:'获取验证码'}).click();
- const code=p.getByLabel('邮箱验证码');
+ const code=p.getByLabel('短信验证码');
  await code.waitFor();
  assert(await p.getByRole('button',{name:'重新发送'}).isDisabled());
  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
@@ -129,6 +128,20 @@ async function verify(p,wrong=false){
 try{
  const family=await open('/member/?join=1',320);
  await verify(family,true);
+ await family.getByRole('heading',{name:'等待开通家庭',exact:true}).waitFor();
+ assert.deepEqual(await call('virtual-guardian','member_context'),{staff:false,parent:false,volunteer:false});
+ const pending=await call('virtual-guardian','member_request_activation');
+ assert.match(pending.code,/^P-[0-9A-F]{32}$/);
+ assert.equal(await family.getByText(pending.code,{exact:true}).isVisible(),true);
+ assert.equal((await call('virtual-guardian','member_request_activation')).code,pending.code);
+ await assert.rejects(call('virtual-guardian','member_get_own'),deny);
+ await assert.rejects(call('virtual-guardian','member_enable_parent',{p_username:pending.code}),deny);
+ await family.getByRole('button',{name:'核对开通状态'}).click();
+ await family.getByText('家庭暂未开通，请联系活动工作人员。',{exact:true}).waitFor();
+ await call('staff','member_enable_parent',{p_username:pending.code});
+ await assert.rejects(call('staff','member_enable_parent',{p_username:pending.code}),/无效/);
+ await family.getByRole('button',{name:'核对开通状态'}).click();
+
 await family.getByRole('heading',{name:'家长信息',exact:true}).waitFor();
 await family.getByLabel('家长真实姓名').fill('虚构联调监护人');
 await family.getByLabel('联系电话').fill('00000000000');
@@ -171,11 +184,12 @@ assert.equal(data.children.length,2);assert.equal((await db.query("select psycho
  await family.getByRole('button',{name:'退出'}).click();
  assert.equal(await family.evaluate(()=>sessionStorage.length),0);
  await family.context().close();
- console.log('PASS 320px wrong-then-right verification, new sign-up, two children, no automatic legacy claim, family-only access and logout');
+ console.log('PASS 320px wrong-then-right verification, new sign-up, required staff activation, two children, no automatic legacy claim, family-only access and logout');
  const returning=await open('/member/?join=1',1366);
  await verify(returning);
  await returning.getByRole('heading',{name:'虚构联调孩子1',exact:true}).waitFor();
- assert.equal((await db.query("select count(*)::int n from public.mdx_audit where action='register_verified_family'")).rows[0].n,1);
+ assert.equal((await db.query("select count(*)::int n from public.md_member_access where uid='virtual-guardian' and granted_by='staff'")).rows[0].n,1);
+ assert.equal((await db.query("select count(*)::int n from public.md_parent_activation")).rows[0].n,0);
  assert.equal(authEvents.filter(p=>p.endsWith('/signup')).length,1);
  assert.equal(authEvents.filter(p=>p.endsWith('/signin')).length,1);
  const old=await open('/member/?join=1',390);
@@ -184,7 +198,7 @@ assert.equal(data.children.length,2);assert.equal((await db.query("select psycho
  await old.getByRole('button',{name:'登录',exact:true}).click();
  await old.getByRole('heading',{name:'家长信息',exact:true}).waitFor();
  assert.deepEqual(harness,[]);
- console.log('PASS 1366px returning email signs in without duplicate registration; 390px manually activated username still works');
+ console.log('PASS 1366px returning phone signs in without duplicate registration; 390px manually activated username still works');
 } finally {
  if(harness.length)console.error(harness);
  await browser.close();server.close();await db.close();
