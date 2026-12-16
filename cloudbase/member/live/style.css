@@ -624,3 +624,84 @@ main:has(.work-shell){margin-top:clamp(20px,3vw,44px)}
  .work-shell .directory .search-panel form:has(details[open])>.actions button:not(.link){width:min(52%,180px)}
 }
 .family-register-link{display:inline-flex;align-items:center;justify-content:flex-start;min-height:44px;width:fit-content;font-weight:650;color:var(--green);text-decoration:underline;text-underline-offset:4px}
+
+/* Production interaction and responsive verification refinements */
+
+/* Assignment & directory: group by task, keep dates readable. */
+.work-shell .vol-profile-next .upcoming-actions button.enter-work{
+  background:#e1f7ab;color:#103d32;transition:transform .17s var(--ease);
+}
+.work-shell .vol-profile-grid,.work-shell .event-pass:not(.archived){
+  background:radial-gradient(ellipse at right top,#31674966,transparent 76%),linear-gradient(112deg,#0c3a31,#115242);
+}
+.work-shell .event-pass::before{
+  display:block;inset:auto -32px -66px auto;width:270px;height:214px;opacity:1;
+  background:radial-gradient(ellipse at 100% 85%,#b7ed7b13 0 47%,transparent 47.5%),radial-gradient(ellipse at 55% 100%,#b7ed7b10 0 48%,transparent 48.5%);
+  transform:rotate(-16deg);border-radius:50%;
+}
+.work-shell .event-pass>.line{justify-content:flex-start;gap:14px}
+.work-shell .event-choose:has(select:disabled){min-height:28px;padding:3px 10px;background:#ffffff16;border:none;color:#d4eadb;cursor:default;font-weight:500;font-size:13px}
+.work-shell .event-choose select:disabled{cursor:default}
+.work-shell .event-choose{background:#ffffff0a}
+.work-shell .job-header select:disabled{opacity:1;appearance:none;background:#ecf6e6;color:#174733;-webkit-text-fill-color:#174733;text-align:center;padding-inline:6px;cursor:default}
+.work-shell .job-header:has(select:disabled) .field{flex:0 1 auto;min-width:112px}
+.work-shell .job-header select,.work-shell .directory .date-pair input{font-variant-numeric:tabular-nums}
+.work-shell .job-guidance{font-size:13px;line-height:1.5;margin-top:-8px}
+.work-shell .event-detail h2{overflow-wrap:anywhere;text-wrap:balance}
+.work-shell .job-panel{align-content:start;grid-template-rows:auto 1fr auto}
+.work-shell .job-panel:has(.job-guidance){grid-template-rows:auto auto 1fr auto}
+.work-shell .vol-hero .event-pass{align-content:start}
+.work-shell .job-panel>.stack{align-content:center}
+.work-shell .job-header .field{min-width:0}
+.work-shell .job-header select{min-height:44px}
+.work-shell .event-tools>button,.work-shell form .actions button,.work-shell .events>.panel>button,.work-shell .management-row button{border-radius:12px}
+.work-shell .assignment-inputs{align-items:end}
+.work-shell .assignment-inputs+.actions button,.work-shell .access form>.actions button{min-height:49px}
+.work-shell .directory .search-panel form>.date-pair{grid-column:1/-1}
+.work-shell .directory .search-panel form>.date-pair input{min-width:0;width:100%;max-width:100%}
+.work-shell .directory .search-panel form>.date-pair input::-webkit-date-and-time-value{text-align:left;min-width:0}
+.work-shell .directory .search-panel form>.date-pair label{min-width:0}
+.work-shell .directory .search-panel form>.query-field input::placeholder{color:#627469;opacity:1}
+.work-shell .family-table .family-cells>:nth-child(2){white-space:pre-line}
+.work-shell .family-table .family-cells>:nth-child(2),.work-shell .family-table .family-cells>:nth-child(4){text-wrap:pretty}
+.work-shell .tabs button{scroll-margin-top:76px}
+@media(max-width:1010px){
+  .work-shell .directory .search-panel form:has(details:not([open]))>.two{margin-top:12px}
+}
+@media(max-width:700px){
+  .work-shell .directory .search-panel form,.work-shell .directory .search-panel form:has(details:not([open])){grid-template-columns:repeat(6,minmax(0,1fr));gap:12px 8px}
+  .work-shell .directory .search-panel form>.field:not(.query-field){grid-column:span 3}
+  .work-shell .directory .search-panel form:has(details:not([open]))>.query-field,.work-shell .directory .search-panel form:has(details:not([open]))>.two{margin:0}
+  .work-shell .directory .search-panel form>.date-pair{grid-row:3;grid-column:1/-1}
+  .work-shell .directory .search-panel form>details,.work-shell .directory .search-panel form>details:not([open]){grid-row:auto;grid-column:1/-1;height:auto}
+  .work-shell .directory .search-panel form>details:not([open]){grid-column:1/3}
+  .work-shell .directory .search-panel form>details>summary{position:static;width:100%;font-size:14px}
+  .work-shell .directory .search-panel form>details[open]>summary{margin-bottom:12px}
+  .work-shell .directory .search-panel form:has(details[open])::before{display:none}
+  .work-shell .directory .search-panel form:has(details[open])>.actions,.work-shell .directory .search-panel form:has(details:not([open]))>.actions{grid-area:auto/3/auto/-1;margin:0;display:grid;grid-template-columns:minmax(0,.75fr) minmax(0,1.25fr)}
+  .work-shell .directory .search-panel form:has(details[open])>.actions{grid-column:1/-1}
+  .work-shell .directory .search-panel form:has(details)>.actions button:is(.link,:not(.link)){width:100%;padding-inline:4px}
+  .work-shell .directory .search-panel form>.date-pair input{font-size:15px;min-height:44px}
+  .work-shell .directory .search-panel form>.date-pair input::-webkit-calendar-picker-indicator{margin-inline:0;padding:0}
+  .work-shell .assignment-inputs,.work-shell .assignment-inputs:has([hidden]){grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:10px}
+  .work-shell .assignment-inputs>.field:nth-child(3){grid-column:1/-1}
+  .work-shell .assignment-inputs+.actions button,.work-shell .access form>.actions button{width:100%;min-height:46px}
+  .work-shell .job-header select{padding-right:26px;padding-left:8px;background-position:right 5px center}
+  .work-shell .events .event-pass>.line{gap:12px}
+  .work-shell .job-panel{gap:12px}
+}
+@media(max-width:360px){
+  .work-shell .directory .search-panel form>.date-pair input{font-size:14px;padding-inline:3px}
+  .work-shell .directory .search-panel form>details>summary{font-size:13px}
+  .work-shell .directory .search-panel form>details>summary svg{width:13px}
+}
+/* Preserve text contrast on pointer hover (including emulated hover after a tap). */
+@media (hover:hover){
+ #app .work-shell button.enter-work:hover{background:#def6a0;color:#103b31}
+ #app .work-shell .tabs button[aria-pressed=false]:hover{background:#edf4e9;color:#12372e}
+ #app .family-overview button.family-outline:hover{background:#edf4e9;color:#12372e}
+}
+@media(min-width:841px){
+ .work-shell .vol-hero .event-pass{align-content:center}
+ .work-shell .vol-hero .event-pass>.line{min-height:44px}
+}
