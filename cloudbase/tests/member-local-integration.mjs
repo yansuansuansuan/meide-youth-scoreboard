@@ -65,7 +65,7 @@ async function visit(route,user,width=390,reducedMotion='no-preference'){
 try {
 const unauth=await visit('/member-admin/','virtual-guardian');
 await unauth.getByText('账号未开通此入口权限',{exact:false}).waitFor({timeout:15000});
-const family=await visit('/member/','virtual-guardian');
+const family=await visit('/member/?join=1','virtual-guardian');
 await family.getByRole('heading',{name:'家长信息',exact:true}).waitFor();
 await family.getByLabel('家长真实姓名').fill('虚构联调监护人');
 await family.getByLabel('联系电话').fill('00000000000');
