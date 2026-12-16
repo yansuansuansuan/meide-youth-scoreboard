@@ -2,12 +2,18 @@ name: Deploy CloudBase
 
 on:
   workflow_dispatch:
+    inputs:
+      approved_initial_membership_cutover:
+        description: "Approved initial membership cutover: atomic private snapshot + database migrations"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
       - "index.html"
       - "app.js"
       - "styles.css"
+      - "public-ui.css"
       - "responsive-media.css"
       - "home-card-fix.css"
       - "total-head-fix.js"
@@ -33,6 +39,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -81,6 +88,8 @@ jobs:
         run: python cloudbase/verify_cloudbase_data.py --output /tmp/cloudbase-data-before.json
 
       - name: Apply versioned database migrations
+        env:
+          MEIDE_APPROVED_CUTOVER: ${{ github.event_name == 'workflow_dispatch' && inputs.approved_initial_membership_cutover && 'true' || 'false' }}
         run: python cloudbase/run_migrations.py
 
       - name: Build public site and admin bundle
@@ -100,7 +109,7 @@ jobs:
           npx --no-install tcb gateway route add -e "$TCB_ENV_ID" -d "$domain" --path /public-api --target 'function:public-api:$DEFAULT' --path-transmission || npx --no-install tcb gateway route list -e "$TCB_ENV_ID" -d "$domain"
 
       - name: Publish static site and admin console
-        run: npx --no-install tcb hosting deploy cloudbase/.site-build . --entry index.html,admin/index.html,member/index.html,member-admin/index.html
+        run: npx --no-install tcb hosting deploy cloudbase/.site-build . --entry index.html,admin/index.html,member/index.html,member-admin/index.html,volunteer/index.html
 
       - name: Verify live site and API
         run: |
@@ -111,6 +120,9 @@ jobs:
           curl --fail --silent --show-error --retry 5 --retry-delay 5 "$site/" -o /tmp/meide-home.html
           curl --fail --silent --show-error --retry 5 --retry-delay 5 "$site/admin/" -o /tmp/meide-admin.html
           curl --fail --silent --show-error --retry 5 --retry-delay 5 "$api" -o /tmp/meide-api.json
+          for route in member member-admin volunteer; do
+            curl --fail --silent --show-error --retry 5 --retry-delay 5 "$site/$route/?release=${GITHUB_SHA:0:12}" -o "/tmp/meide-$route.html"
+          done
           python - <<'PY'
           import json
           from pathlib import Path
@@ -121,9 +133,32 @@ jobs:
           assert int(totals["children"]) >= 27, totals
           assert int(totals["activities"]) >= 2, totals
           assert int(totals["records"]) >= 27, totals
+          for route, portal in (("member", "family"), ("member-admin", "staff"), ("volunteer", "volunteer")):
+              html = Path(f"/tmp/meide-{route}.html").read_text(encoding="utf-8")
+              assert f'const PORTAL = "{portal}";' in html, route
+              assert "/preview-api.js" not in html and "preview-parent" not in html, route
+              assert "/auth/v2/signin/username" in html, route
           print("Live verification passed:", totals)
           PY
           python cloudbase/verify_cloudbase_data.py --compare /tmp/cloudbase-data-before.json
+
+      - name: Remove obsolete preview-only entry points
+        if: github.event_name == 'workflow_dispatch' && inputs.approved_initial_membership_cutover
+        run: |
+          set -euo pipefail
+          site="https://${TCB_ENV_ID}-1524367078.tcloudbaseapp.com"
+          for file in member-preview.html scoreboard-preview.html; do
+            path="$site/$file?release=${GITHUB_SHA:0:12}"
+            status=$(curl --silent --show-error -o /dev/null -w '%{http_code}' "$path")
+            if [ "$status" = 200 ]; then
+              npx --no-install tcb hosting delete "$file" -e "$TCB_ENV_ID" --dry-run
+              npx --no-install tcb hosting delete "$file" -e "$TCB_ENV_ID" --force
+            elif [ "$status" != 404 ] && [ "$status" != 410 ]; then
+              echo "Cannot verify obsolete path $file ($status)" >&2; exit 1
+            fi
+            status=$(curl --silent --show-error -o /dev/null -w '%{http_code}' "$path&verify=after")
+            test "$status" = 404 || test "$status" = 410
+          done
 
       - name: Remove runtime credentials
         if: always()
