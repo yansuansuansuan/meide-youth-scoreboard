@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>美德少年成长积分榜</title>
-  <meta name="theme-color" content="#88b83f">
+  <meta name="theme-color" content="#fafbf7">
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="home-card-fix.css">
   <link rel="stylesheet" href="responsive-media.css">
@@ -14,27 +14,25 @@
   <a class="skip-link" href="#app">跳到主要内容</a>
   <header class="topbar">
     <a class="brand" href="#/home">
-      <img src="assets/mascot.png" alt="芽芽">
+      <svg class="seed-mark" aria-hidden="true" viewBox="0 0 36 34" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"><path d="M18 29V17" /><path d="M18 21Q2 21 2 5Q18 4 18 21ZM18 21Q18 4 34 5Q34 21 18 21Z" fill="#c4eb69"/><path d="m11 15 7 6 7-6"/></svg>
       <span>美德少年成长积分榜</span>
     </a>
-    <button type="button" id="menuBtn" class="menu-btn" aria-label="打开导航" aria-expanded="false" aria-controls="nav"><span aria-hidden="true">☰</span></button>
+    <button type="button" id="menuBtn" class="menu-btn" aria-label="打开导航" aria-expanded="false" aria-controls="nav"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 8H21"/><path d="M3 16H21"/></svg></button>
     <nav id="nav" class="nav" aria-label="网站导航">
       <a href="#/home">首页</a>
       <a href="#/total">总榜</a>
       <a href="#/activity">活动榜</a>
       <a href="#/profile">成长档案</a>
-      <a class="member-entry" href="https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com/member/">家庭会员</a>
       <a href="#/intro">活动介绍</a>
       <a href="#/gallery">往期精彩</a>
       <a href="#/signup">报名入口</a>
+      <a class="member-entry" href="https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com/member/">家庭会员</a>
     </nav>
   </header>
 
   <main id="app" tabindex="-1"></main>
 
   <footer class="site-footer">
-    <div>美德少年成长积分榜 · 点滴积累，看见成长</div>
-    <div class="foot-small">总榜、活动榜使用同一份已确认的云端积分数据。</div>
     <nav class="work-links" aria-label="工作人员入口">
       <a href="https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com/volunteer/">志愿者工作台</a>
       <a href="https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com/member-admin/">会员管理</a>
@@ -42,7 +40,7 @@
     </nav>
   </footer>
 
-  <div id="toast" class="toast"></div>
+  <div id="toast" class="toast" role="status"></div>
   <!-- 公共积分读取 CloudBase，失败时使用同站点同步备份；无需 Supabase。 -->
   <script src="cloud-data.js"></script>
   <script src="app.js"></script>
