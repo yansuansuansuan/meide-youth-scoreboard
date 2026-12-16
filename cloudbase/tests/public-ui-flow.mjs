@@ -28,8 +28,9 @@ try{
  await page.goto('http://127.0.0.1:'+server.address().port+'/');
  await page.getByRole('heading',{name:'让每一次参与，都有迹可循。'}).waitFor();
  assert.equal(await page.locator('a[href="#/profile"]').count(),0);
- assert.match(await page.getByRole('link',{name:'注册家庭',exact:true}).getAttribute('href'),/\/member\/\?join=1$/);
+ assert.match(await page.getByRole('link',{name:'开通指南',exact:true}).getAttribute('href'),/\/member\/\?join=1$/);
 
+ assert.equal(await page.getByText('注册家庭',{exact:true}).count(),0);
  for(const width of [320,390,844,1280]){
    await page.setViewportSize({width,height:844});
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'public width '+width);

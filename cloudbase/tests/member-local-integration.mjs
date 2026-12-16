@@ -63,6 +63,24 @@ async function visit(route,user,width=390,reducedMotion='no-preference'){
 }
 // Synthetic login is routed entirely inside Playwright. All membership operations use isolated PostgreSQL.
 try {
+const guide=await browser.newPage({reducedMotion:'reduce'});
+guide.on('pageerror',e=>harness.push(e.message));
+await guide.route('**/*',r=>r.request().url().startsWith(base+'/')?r.continue():r.abort());
+await guide.goto(base+'/member/');
+await guide.getByRole('link',{name:'第一次参加？查看开通指南'}).click({timeout:3500});
+await guide.getByRole('heading',{name:'如何开通家庭会员'}).waitFor({timeout:3500});
+assert.equal(await guide.locator('input, form, #phone').count(),0);
+assert.equal(await guide.locator('.join-steps li').count(),3);
+for(const width of [320,390,768,1280]){
+  await guide.setViewportSize({width,height:844});
+  assert(await guide.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  if(process.env.SHOTDIR)await guide.screenshot({path:process.env.SHOTDIR+'/guide'+width+'.png',fullPage:true});
+}
+await guide.getByRole('link',{name:'已有账号，去登录'}).click();
+assert(await guide.locator('#username').isVisible());
+assert.equal(await guide.locator('#phone').count(),0);
+await guide.close();
+console.log('PASS real staff enrollment guidance without a fake SMS button, return to existing login');
 const unauth=await visit('/member-admin/','virtual-guardian');
 await unauth.getByText('账号未开通此入口权限',{exact:false}).waitFor({timeout:15000});
 const family=await visit('/member/?method=password','virtual-guardian');
@@ -153,6 +171,19 @@ const vol=await visit('/volunteer/','virtual-vol',390,'reduce');
 await vol.getByRole('heading',{name:'我参加的活动',exact:true}).waitFor(); await vol.getByRole('button',{name:'现场工作',exact:true}).click(); await vol.getByRole('heading',{name:'同日另一场',exact:true}).waitFor();
 assert(await vol.getByRole('combobox',{name:'选择活动'}).isVisible());
 assert(await vol.getByRole('combobox',{name:'选择岗位'}).isVisible());
+assert.equal(await vol.locator('.event-pass #current-event').count(),1);
+assert.equal(await vol.locator('.job-panel #assigned-role').count(),1);
+assert.equal(await vol.locator('.event-pass #assigned-role').count(),0);
+for(const width of [320,390,768,1280]){
+  await vol.setViewportSize({width,height:844});
+  const delta=await vol.evaluate(()=>{
+    const cy=s=>{const b=document.querySelector(s).getBoundingClientRect();return b.top+b.height/2};
+    return Math.abs(cy('.event-pass .eyebrow')-cy('.event-pass .event-choose'));
+  });
+  assert(delta<1,'activity picker not vertically centered at '+width+': '+delta);
+  if(process.env.SHOTDIR)await vol.screenshot({path:process.env.SHOTDIR+'/volunteer'+width+'.png',fullPage:true});
+}
+await vol.setViewportSize({width:390,height:844});
 await vol.getByRole('button',{name:/没有会员码.*临时登记/}).click();
 const tempForm=vol.getByRole('dialog');
 await tempForm.getByRole('textbox',{name:'孩子称呼',exact:true}).fill('临时登记测试儿童');

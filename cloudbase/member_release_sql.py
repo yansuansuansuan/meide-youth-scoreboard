@@ -15,7 +15,7 @@ def transaction(*, test_hook="", create_snapshot=False):
     files = sorted((HERE / "migrations").glob("*.sql"))
     base = [f for f in files if f.name.startswith("20261209")]
     member = [f for f in files if f.name.startswith(("20261211", "20261216"))]
-    if len(base) != 2 or len(member) != 12 or not any(f.name=='20261216090300_member_phone_registration.sql' for f in member) or len(files) != len(base) + len(member):
+    if len(base) != 2 or len(member) != 13 or not {'20261216090300_member_phone_registration.sql','20261216090400_member_contact_lock.sql'}.issubset({f.name for f in member}) or len(files) != len(base) + len(member):
         raise RuntimeError("Unexpected release migration set; review scope before release")
     hashfile = lambda p: sha256(p.read_bytes()).hexdigest()
     sql = ["BEGIN;", "SET LOCAL lock_timeout = '4s';", "SET LOCAL statement_timeout = '40s';",

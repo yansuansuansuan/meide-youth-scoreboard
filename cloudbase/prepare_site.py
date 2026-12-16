@@ -60,10 +60,19 @@ def main() -> int:
     member_source = ROOT / 'cloudbase' / 'member'
     if member_source.is_dir():
         from build_member import build
+        sms = os.environ.get("MEIDE_PHONE_OTP_ENABLED") == "1"
+        landing = BUILD / "index.html"
+        html = landing.read_text(encoding="utf-8")
+        if html.count('data-enrollment="staff"') != 1:
+            raise RuntimeError("Missing public enrollment mode")
+        if sms:
+            landing.write_text(html.replace('data-enrollment="staff"', 'data-enrollment="sms"'), encoding="utf-8")
         for folder, portal in (('member', 'family'), ('member-admin', 'staff'), ('volunteer', 'volunteer')):
             entry = BUILD / folder / 'index.html'
             build(entry, portal=portal)
             rendered = entry.read_text(encoding='utf-8')
+            if f'const FAMILY_SMS_ENABLED = {str(sms).lower()};' not in rendered:
+                raise RuntimeError(f'Inconsistent enrollment mode: {folder}')
             if 'const DEMO = false;' not in rendered or f'const PORTAL = "{portal}";' not in rendered:
                 raise RuntimeError(f'Invalid production portal mode: {folder}')
             if any(marker in rendered for marker in ('id="demoRole"', 'id="demoReset"', 'const DEMO = true;', '/preview-api.js', 'preview-parent', '虚构资料，不连接正式系统')):

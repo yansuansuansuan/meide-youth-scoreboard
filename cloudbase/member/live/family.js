@@ -10,7 +10,9 @@ function editor(newFamily){
   const name=input('text',family.parentName,{...required,id:'parentName',autocomplete:'name'});
   const contact=input('tel',family.parentContact,{id:'parentContact',autocomplete:'tel',required:true,maxLength:25,pattern:'[+]?[0-9][0-9 \\(\\)\\-]{5,23}'});
   const source=select(sourceOptions);source.required=true;
-  const guardian=box('stack',box('two',field('家长真实姓名',name),field('联系电话',contact)),newFamily?field('您从哪里了解到我们？',source):null);
+  contact.readOnly=family.contactLocked===true;
+  if(contact.readOnly)contact.autocomplete='off';
+  const guardian=box('stack',box('two',field('家长真实姓名',name),field('联系电话',contact)),contact.readOnly?hint('已使用开通家庭账号时的手机号。如需更换，请联系工作人员核对。'):null,newFamily?field('您从哪里了解到我们？',source):null);
   const children=stack(),add=button('＋ 添加孩子',()=>addChild({}));
   function addChild(c){
     if(children.childElementCount>=10)throw new UserError('最多可登记十位孩子。');

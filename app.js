@@ -61,6 +61,7 @@ function portalShortcut(route,label){
   const url=route==='member'||route==='join'?familyUrl(route==='join'):'#/'+route;
   return `<a href="${esc(url)}">${pubIcon(route)}${label}${pubIcon('arrow')}</a>`;
 }
+function familyJoinLabel(){return $('.member-entry')?.dataset.enrollment==='sms'?'注册家庭':'开通指南'}
 function familyUrl(join=false){const url=new URL($('.member-entry').getAttribute('href'),location.href);if(join)url.searchParams.set('join','1');return url.href}
 function homePage(){return `
 <section class="public-home">
@@ -79,7 +80,7 @@ function homePage(){return `
   <nav class="home-guide" aria-label="活动与成长">
     <div>${portalShortcut('total','总积分榜')}${portalShortcut('activity','活动榜')}</div>
     <div>${portalShortcut('intro','活动介绍')}${portalShortcut('gallery','往期精彩')}</div>
-    <div>${portalShortcut('join','注册家庭')}${portalShortcut('member','家庭会员')}</div>
+    <div>${portalShortcut('join',familyJoinLabel())}${portalShortcut('member','家庭会员')}</div>
   </nav>
 </section>`}
 function pageTitle(label){return `<div class="pub-head"><h1>${label}</h1></div>`}
@@ -116,7 +117,7 @@ function tableHtml(rows){
 function legacyProfilePage(){return `<section>${pageTitle('到家庭会员查看成长记录')}
  <div class="container intro-grid"><div><p>登录家庭会员后，可以查看自己孩子的活动、照片和成长报告。</p>
  <a class="btn btn-primary" href="${esc(familyUrl())}">进入家庭会员${pubIcon('arrow')}</a></div>
- <nav class="intro-links" aria-label="家庭会员入口">${portalShortcut('join','首次注册家庭')}</nav></div></section>`}
+ <nav class="intro-links" aria-label="家庭会员入口">${portalShortcut('join',familyJoinLabel())}</nav></div></section>`}
 function introPage(){return `<section>${pageTitle('活动介绍')}
   <div class="container intro-grid">
     <div><h2>参加美德少年活动</h2>
@@ -147,7 +148,7 @@ function signupPage(){
       <div class="notice"><strong>活动通知</strong><p>${esc(state.settings.announcement||'暂无新的活动通知')}</p></div>
       <div class="signup-options">
         ${external('报名入口','打开报名推文',state.settings.registrationUrl,'暂无开放报名的活动')}
-        <p class="join-inline">第一次参加？ <a href="${esc(familyUrl(true))}">注册家庭${pubIcon('arrow')}</a></p>
+        <p class="join-inline">第一次参加？ <a href="${esc(familyUrl(true))}">${familyJoinLabel()}${pubIcon('arrow')}</a></p>
       </div>
     </div>
   </div>`;

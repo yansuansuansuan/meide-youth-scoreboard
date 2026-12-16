@@ -49,7 +49,9 @@ BEGIN
  IF using_code THEN
     DELETE FROM public.md_parent_activation
      WHERE uid=target AND code=upper(v) AND expires_at>clock_timestamp();
-    IF NOT FOUND OR NOT EXISTS(SELECT FROM auth.users WHERE sub=target) THEN
+    IF NOT FOUND THEN RAISE EXCEPTION '家庭开通码无效或已过期'; END IF;
+    PERFORM 1 FROM auth.users WHERE sub=target AND nullif(btrim(phone_number),'') IS NOT NULL;
+    IF NOT FOUND THEN
       RAISE EXCEPTION '家庭开通码无效或已过期';
     END IF;
  END IF;

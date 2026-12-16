@@ -175,7 +175,7 @@ function phoneRegistration(){
 }
 function login(){
   const params=new URLSearchParams(location.search);
-  const joining=PORTAL==='family'&&params.get('join')==='1';
+  const joining=PORTAL==='family'&&params.get('join')==='1'&&params.get('method')!=='password';
   const hasSms=PORTAL==='family'&&FAMILY_SMS_ENABLED;
   const useSms=hasSms&&params.get('method')!=='password';
   const user=input('text','',{required:true,autocomplete:'username',maxLength:100,autocapitalize:'none',id:'username'});
@@ -183,15 +183,25 @@ function login(){
   const info={family:['孩子的成长空间','查看参与记录、成长报告和公益积分。'],volunteer:['活动工作台','按本场分工，记录孩子的参与和表现。'],staff:['会员管理','查找家庭，统筹活动，审核成长记录。']}[PORTAL];
   const img=node('img','mascot');img.alt='';img.src='/assets/mascot.png';
   const nav=node('nav');for(const [key,[name,url]] of Object.entries(portals)){if(key!==PORTAL)nav.append(Object.assign(node('a','',name+'入口 ›'),{href:url}))}
+  if(joining&&!hasSms){
+    const steps=node('ol','join-steps',...[
+      ['现场核对','在活动签到处找工作人员，核对监护人身份和联系电话。'],
+      ['领取账号','使用工作人员发放的用户名和密码登录。'],
+      ['一次建档','一个家庭账号可以添加多个孩子。']
+    ].map(([name,desc])=>node('li','',compact(node('strong','',name),hint(desc)))));
+    const go=Object.assign(node('a','join-login','已有账号，去登录'),{href:'/member/'});
+    app.replaceChildren(box('login enter',box('welcome',img,title('第一次参加？'),hint('家庭会员开通指南')),panel(h('如何开通家庭会员'),steps,go)));
+    return;
+  }
   const f=form(async()=>{
     const j=await request('/auth/v2/signin/username',{username:user.value.trim(),password:pass.value},true);
     pass.value='';token=j.access_token||j.data?.session?.access_token;
     if(!token)throw new UserError('登录失败，请检查账号。');await enter();
-  },field('用户名',user),field('密码',pass),submit('登录'),hint(joining&&!hasSms?'请先联系活动工作人员开通家庭账号。首次登录后即可建档。':'忘记密码请联系活动工作人员。'));
+  },field('用户名',user),field('密码',pass),submit('登录'),hint('忘记密码请联系活动工作人员。'));
   const registerLink=PORTAL==='family'?(hasSms?
     Object.assign(node('a','family-register-link',useSms?'已有用户名？使用密码登录':'用手机号登录 / 注册家庭'),{href:useSms?'/member/?method=password':'/member/'}):
-    Object.assign(node('a','family-register-link',joining?'已有家庭账号？返回登录':'第一次参加？注册家庭'),{href:joining?'/member/':'/member/?join=1'})):null;
-  app.replaceChildren(box('login enter',box('welcome',img,title(joining?'注册家庭':info[0]),hint(joining?'一个家庭账号，可以关联多个孩子。':info[1])),panel(h(useSms?'手机号登录 / 注册':joining?'用家长账号开始建档':portals[PORTAL][0]+'登录'),useSms?phoneRegistration():f,registerLink,nav)));
+    Object.assign(node('a','family-register-link','第一次参加？查看开通指南'),{href:'/member/?join=1'})):null;
+  app.replaceChildren(box('login enter',box('welcome',img,title(joining?'注册家庭':info[0]),hint(joining?'一个家庭账号，可以关联多个孩子。':info[1])),panel(h(useSms?'手机号登录 / 注册':portals[PORTAL][0]+'登录'),useSms?phoneRegistration():f,registerLink,nav)));
 }
 function boot(){
   window.addEventListener('pagehide',()=>stopMedia());

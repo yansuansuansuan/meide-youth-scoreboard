@@ -138,13 +138,20 @@ try{
  await assert.rejects(call('virtual-guardian','member_enable_parent',{p_username:pending.code}),deny);
  await family.getByRole('button',{name:'核对开通状态'}).click();
  await family.getByText('家庭暂未开通，请联系活动工作人员。',{exact:true}).waitFor();
+ await db.query("UPDATE auth.users SET phone_number=null WHERE sub='virtual-guardian'");
+ await assert.rejects(call('staff','member_enable_parent',{p_username:pending.code}),/无效/);
+ await db.query("UPDATE auth.users SET phone_number='+86 19900000002' WHERE sub='virtual-guardian'");
  await call('staff','member_enable_parent',{p_username:pending.code});
  await assert.rejects(call('staff','member_enable_parent',{p_username:pending.code}),/无效/);
  await family.getByRole('button',{name:'核对开通状态'}).click();
 
 await family.getByRole('heading',{name:'家长信息',exact:true}).waitFor();
 await family.getByLabel('家长真实姓名').fill('虚构联调监护人');
-await family.getByLabel('联系电话').fill('00000000000');
+const contact=family.getByLabel('联系电话');
+assert.equal(await contact.inputValue(),'19900000002');
+assert.equal(await contact.isEditable(),false);
+assert.equal((await call('virtual-guardian','member_get_own')).contactLocked,true);
+assert.equal((await call('preapproved','member_get_own')).contactLocked,false);
 await family.getByLabel('您从哪里了解到我们？').selectOption('community');
 await family.getByRole('button',{name:'下一步',exact:true}).click();
 await family.getByRole('heading',{name:'孩子资料',exact:true}).waitFor();
@@ -169,6 +176,9 @@ assert.equal(await childChoice.evaluate(e=>e.getBoundingClientRect().top<innerHe
 await childChoice.selectOption('1');
 await family.getByRole('heading',{name:'虚构联调孩子2',exact:true}).waitFor();
 const data=await call('virtual-guardian','member_get_own');
+assert.equal(data.parentContact,'19900000002');
+await assert.rejects(db.query("UPDATE public.md_families SET parent_contact='19900000005' WHERE owner_uid='virtual-guardian'"),/联系电话须与开通手机号一致/);
+assert.equal((await call('virtual-guardian','member_get_own')).parentContact,'19900000002');
 assert.equal(data.children.length,2);assert.equal((await db.query("select psychology_interest from public.md_families where owner_uid='virtual-guardian'")).rows[0].psychology_interest,null);
 
  assert.deepEqual(await call('virtual-guardian','member_context'),{staff:false,parent:true,volunteer:false});

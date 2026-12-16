@@ -56,8 +56,8 @@ async function workspace(){
   if(tab==='profile'&&!admin)volunteerProfile(slot);
   if(tab==='access'){
     const u=need(100);
-    slot.append(panel(h('开通家庭会员'),hint(FAMILY_SMS_ENABLED?'仅为已核实身份的家庭开通。新家庭可提供开通码；旧账号按用户名开通。':'仅为已核实身份的家庭开通，输入工作人员已创建的家长账号。'),
-      form(async()=>{if(!confirm('确认已核实家长身份，并为该账号开通家庭权限？'))return;await rpc('member_enable_parent',{p_username:u.value.trim()});u.value='';notice('家庭权限已开通',true)},
+    slot.append(panel(h('开通家庭会员'),hint(FAMILY_SMS_ENABLED?'先核对监护人身份和联系电话。新家庭提供开通码，旧账号提供用户名。':'先核对监护人身份和联系电话，再输入已创建的家长用户名。'),
+      form(async()=>{if(!confirm('已核实监护人身份和联系电话，确认开通家庭权限？'))return;await rpc('member_enable_parent',{p_username:u.value.trim()});u.value='';notice('家庭权限已开通',true)},
         field(FAMILY_SMS_ENABLED?'家长用户名或开通码':'家长用户名',u),actions(submit('开通权限'))),Object.assign(node('a','','原积分管理 ›'),{href:'/admin/'})));
   }
 }

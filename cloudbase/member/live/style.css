@@ -705,3 +705,12 @@ main:has(.work-shell){margin-top:clamp(20px,3vw,44px)}
  .work-shell .vol-hero .event-pass{align-content:center}
  .work-shell .vol-hero .event-pass>.line{min-height:44px}
 }
+
+/* Family onboarding follows the site's real enrollment channel. */
+.login .family-register-link{justify-self:center;text-align:center;justify-content:center}
+.join-steps{list-style:none;counter-reset:step;display:grid;gap:18px;padding:0;margin:4px 0 8px}
+.join-steps li{counter-increment:step;display:grid;grid-template-columns:32px minmax(0,1fr);gap:12px;align-items:start}
+.join-steps li::before{content:counter(step);display:grid;place-items:center;aspect-ratio:1;border-radius:50%;color:var(--green);background:var(--pale);font-size:15px;font-weight:700}
+.join-steps .muted{font-size:14px;line-height:1.65;text-wrap:balance}
+.login .join-login{display:flex;align-items:center;justify-content:center;min-height:48px;padding:10px 14px;background:var(--green);color:#fff;border-radius:14px;font-weight:650;text-align:center;text-decoration:none}
+.login .join-login:hover{background:var(--dark)}
