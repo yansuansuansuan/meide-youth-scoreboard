@@ -189,7 +189,6 @@ function signupPage(){
       <div class="notice"><strong>活动通知</strong><p>${esc(state.settings.announcement||'暂无新的活动通知')}</p></div>
       <div class="signup-options">
         ${external('报名入口','打开报名推文',state.settings.registrationUrl,'暂无开放报名的活动')}
-        ${external('喔图直播','打开喔图直播',state.settings.photoLiveUrl,'暂无直播')}
       </div>
     </div>
   </div>`;
