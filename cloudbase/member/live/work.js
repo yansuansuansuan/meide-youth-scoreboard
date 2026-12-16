@@ -16,11 +16,11 @@ function confirmAction(label,action,p,cls='sub',prompt){
   return button(label,()=>{if(confirm(prompt||'确认'+label+'？'))return update(action,p)},cls);
 }
 async function workspace(){
-  const menus=admin?{directory:'家庭名册',events:'活动管理',review:'申请审核',access:'账号权限'}:{events:'我的活动',wallet:'我的积分'};
+  const menus=admin?{directory:'家庭名册',events:'活动管理',review:'申请审核',access:'账号权限'}:{events:'现场工作',wallet:'服务积分'};
   const slot=stack();
-  app.replaceChildren(box('stack loose enter',title(admin?'会员管理':'活动工作台'),tabs(menus,tab,k=>{tab=k;return workspace()}),slot));
+  app.replaceChildren(box('stack loose enter',title(admin?'会员管理':'志愿者工作台'),tabs(menus,tab,k=>{tab=k;return workspace()}),slot));
   if(tab==='directory')await directory(slot);
-  if(tab==='events')events(slot);
+  if(tab==='events')(admin?events:volunteerEvents)(slot);
   if(tab==='review')review(slot);
   if(tab==='wallet')wallet(slot);
   if(tab==='access'){
@@ -88,6 +88,45 @@ function newEvent(){
   sheet('新建活动',form(async()=>{eventId='';section='roster';await update('create_event',{title:t.value.trim(),date:day.value,summary:summary.value.trim()},'活动已创建')},
     field('活动名称',t),field('活动日期',day),field('活动简介（选填）',summary),submit('创建活动')));
 }
+function volunteerEvents(slot){
+  const all=data.events||[], today=chinaToday(), upcoming=all.filter(x=>!x.closed&&x.date>=today)
+    .sort((a,b)=>a.date.localeCompare(b.date));
+  const e=all.find(x=>x.id===eventId)||upcoming[0]||all.find(x=>!x.closed)||all[0];
+  if(!e){slot.append(panel(h('还没有安排给你的活动'),
+    text('不用在这里报名。负责人为你分配岗位后，重新打开工作台就能看到。')));return}
+  eventId=e.id;
+  const pick=select(all.map(x=>[x.id,x.date+' · '+x.title+(x.closed?'（已结束）':'')]),e.id,null);
+  pick.onchange=()=>{if(working){pick.value=eventId;return}eventId=pick.value;section='roster';workspace()};
+  const assignment=({'sign':'现场签到','lead':'带队：'+(e.group||'本组'),'stall':'摊位收款'})[e.role]||'岗位待确认';
+  const lead=e.role==='lead',stallRole=e.role==='stall',signer=e.role==='sign';
+  const identity=panel(eyebrow(e.date===today?'今天的活动':'当前活动'),h(e.title),text(e.date+' · 我的岗位：'+assignment),
+    e.summary?hint(e.summary):null,all.length>1?field('切换活动',pick):null);
+  slot.append(identity);
+  if(e.closed){slot.append(panel(h('活动已结束'),text('不能再签到或补录。需要更正请联系现场负责人。')));}
+  else if(signer||lead){
+    slot.append(panel(h('下一步：给到场孩子签到'),
+      text('请家长打开「会员码」。确认名字和小组，再点「确认到场」。'),
+      actions(button('开始签到',()=>scan(e),'')),
+      compact(button('没有会员码？临时登记',()=>temporary(e),'link'),
+        hint('仅在孩子还没有会员码时使用。生成临时编号后交给家长，由家长在家庭会员页关联。'))));
+  }else if(stallRole){
+    slot.append(panel(h('下一步：登记已收到的钱'),
+      text('线下收款后再填写商品、数量和实收金额。这里只记账，不会替你收钱。'),
+      actions(button('登记一笔收款',()=>sale(e,false),''))));
+  }else{slot.append(panel(h('岗位还没确认'),text('请联系现场负责人。')));return}
+  if(lead){
+    const view=section==='book'?'book':'roster';
+    slot.append(tabs({roster:'本组名单与成长报告',book:'孩子积分记录'},view,k=>{section=k;return workspace()}));
+    if(view==='book'){book(slot,e)}
+    else{
+      slot.append(panel(h('活动中：记录你看到的表现'),
+        text('在下面找到已签到的孩子，打开「成长报告」写一条观察，再提交给负责人审核。')));
+      roster(slot,e,{skipStart:true});
+    }
+  }else if(signer){roster(slot,e,{skipStart:true});}
+  else if(stallRole){stall(slot,e,{skipStart:true,showGame:true});}
+  slot.append(hint(e.confirmed?'负责人已确认本场服务。':'本场服务由负责人确认，不需要你另点确认。'));
+}
 function events(slot){
   const evs=data.events||[],e=evs.find(x=>x.id===eventId)||evs[0];
   const pick=select(evs.map(x=>[x.id,x.date+' · '+x.title+(x.closed?'（已结束）':'')]),e?.id,null);
@@ -124,8 +163,8 @@ function team(slot,e){
       button('积分调整',()=>pointsDialog(e,v),'link')))))));
 }
 function rolesForAssignment(){return {lead:roles.lead,sign:roles.sign,stall:roles.stall}}
-function roster(slot,e){
-  if(!e.closed)slot.append(panel(line(h('现场签到'),button('临时登记',()=>temporary(e),'link')),hint('核验孩子的会员码并确认实际到场，每场只记一次。'),button('扫码或输入编号',()=>scan(e),'')));
+function roster(slot,e,{skipStart=false}={}){
+  if(!e.closed&&!skipStart)slot.append(panel(line(h('现场签到'),button('临时登记',()=>temporary(e),'link')),hint('核验孩子的会员码并确认实际到场，每场只记一次。'),button('扫码或输入编号',()=>scan(e),'')));
   slot.append(panel(line(h('到场名单'),hint(e.roster.length+' 人')),list(e.roster.map(c=>box('tray stack',
     line(sub(c.name),hint(c.group)),(admin||e.role==='lead')?line(hint(c.report?.published?'已发布报告':c.report?'待审核':'尚无报告'),actions(
       button('成长报告',()=>reportEditor(e,c)),c.consent?button('照片 · '+(c.photos||[]).length,()=>photos(e,c),'link'):hint('未授权照片'))):null)),'还没有签到记录。')));
@@ -179,7 +218,9 @@ function scan(e){
     if(!value)throw new UserError('未识别到二维码，请换一张清晰的图片。');code.value=value;await lookup();
   });
   code.oninput=()=>out.replaceChildren();
-  sheet('核验会员',button('打开摄像头',camera),target,field('或选择二维码截图',file),form(lookup,field('会员编号',code),submit('查询会员')),out);
+  const options=admin?'或选择二维码截图':'有会员码截图？从相册选择';
+  sheet(admin?'核验会员':'给到场孩子签到',!admin?hint('先扫家长的会员码，或输入会员编号。查到孩子后，核对名字和小组，再确认到场。'):null,
+    button('打开摄像头',camera),target,field(options,file),form(lookup,field('会员编号',code),submit(admin?'查询会员':'查找孩子')),out);
   stopMedia=stop;
 }
 function reportEditor(e,c){
@@ -278,8 +319,9 @@ function sale(e,game){
   !game?box('two',field('数量',qty),field('收款方式',pay)):null,field(game?'扣除积分':'实收总额（元）',amount),
   submit(game?'确认核销':'登记实收')));
 }
-function stall(slot,e){
-  if(!e.closed)slot.append(panel(h('现场收款'),hint('这里只登记线下实收金额，不会发起支付。'),actions(
+function stall(slot,e,{skipStart=false,showGame=false}={}){
+  if(!e.closed&&skipStart&&showGame&&e.roster.length)slot.append(panel(h('兑换活动积分'),hint('确认孩子已签到后，才能登记扣除积分。'),button('登记积分兑换',()=>sale(e,true))));
+  if(!e.closed&&!skipStart)slot.append(panel(h('现场收款'),hint('这里只登记线下实收金额，不会发起支付。'),actions(
     e.roster.length?button('积分核销',()=>sale(e,true)):null,button('登记实收',()=>sale(e,false),''))));
   slot.append(panel(h('收款流水'),list(e.sales.map(s=>box('tray stack',line(sub(s.item+' × '+s.qty),text('¥'+(s.cents/100).toFixed(2))),
     hint([s.pay,status(s.status),localTime(s.at),e.roster.find(c=>c.id===s.memberId)?.name].filter(Boolean).join(' · ')),
