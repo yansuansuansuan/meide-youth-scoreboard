@@ -20,6 +20,13 @@ try {
     const hash=createHash('sha256').update(await readFile(dir+'/'+f)).digest('hex');
     await db.query('INSERT INTO public.cloudbase_schema_migrations(version,checksum) VALUES($1,$2)',[f.slice(0,-4),hash]);
   }
+  // The CI first-release path rolls the snapshot back with the new tables on any invariant failure.
+  const atomic = execFileSync('python3',['-c','from cloudbase.member_release_sql import transaction; print(transaction(create_snapshot=True,test_hook="UPDATE public.md_records SET delta=99;"))'],{encoding:'utf8'});
+  await assert.rejects(db.exec(atomic), /Historical data changed/);
+  await db.exec('ROLLBACK;');
+  assert.equal((await db.query("SELECT to_regnamespace('meide_release_backup_v1') AS ns, to_regclass('public.md_families') AS families")).rows[0].ns,null);
+  assert.equal((await db.query("SELECT to_regclass('public.md_families') AS families")).rows[0].families,null);
+  console.log('PASS first-cutover failure rolls back snapshot and family schema together');
   await db.exec(await readFile('cloudbase/release/legacy-snapshot.sql','utf8'));
   await db.exec('SET ROLE authenticated');
   await assert.rejects(db.query('SELECT * FROM meide_release_backup_v1.records'), /permission denied/);
@@ -35,10 +42,10 @@ try {
   assert.equal(await points(),12);
   const sql = execFileSync('python3',['cloudbase/member_release_sql.py'],{encoding:'utf8'});
   await db.exec(sql);
-  assert.equal(await count(),13);
+  assert.equal(await count(),(await readdir(dir)).filter(n=>n.endsWith('.sql')).length);
   assert.equal(await points(),12);
   await assert.rejects(db.exec(sql),/Membership migration already recorded/);
   await db.exec('ROLLBACK;');
-  assert.equal(await count(),13);
+  assert.equal(await count(),(await readdir(dir)).filter(n=>n.endsWith('.sql')).length);
   console.log('PASS atomic cutover, row-level historical-data guard, forced rollback, and duplicate-release rejection');
 } finally { await db.close(); }
