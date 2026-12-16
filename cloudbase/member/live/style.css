@@ -62,3 +62,10 @@ summary{color:var(--green);font-size:15px;cursor:pointer;padding:8px 0}details[o
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 @media(prefers-reduced-motion:no-preference){body[aria-busy=true]:after{content:"";pointer-events:none;position:fixed;z-index:7;left:0;top:0;background:#177b60;width:40%;height:3px;opacity:0;animation:pending 1.2s ease-in-out .35s infinite}}
 @keyframes pending{0%{transform:translateX(-100%);opacity:.7}100%{transform:translateX(255%);opacity:.7}}
+
+/* Volunteer controls use one consistent grid; never alter the other portals. */
+.volunteer .vol-selectors{gap:14px;align-items:start}
+.volunteer .vol-current{border-top:1px solid var(--line);padding-top:16px}
+.volunteer .vol-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch}
+.volunteer .vol-actions button{width:100%;min-height:48px;padding:10px 14px;line-height:1.35;margin:0}
+@media(max-width:530px){.volunteer .vol-actions{grid-template-columns:1fr}.volunteer .vol-selectors{grid-template-columns:1fr}}
