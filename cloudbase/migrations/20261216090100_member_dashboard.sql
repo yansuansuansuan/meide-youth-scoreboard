@@ -73,7 +73,15 @@ BEGIN
   END LOOP;
  END IF;
  RETURN jsonb_build_object('events',events,'children',children,'links',links,'requests',requests,'volunteerRequests',vr)||
-   CASE WHEN vol THEN public.mdx_vol_wallet(u) ELSE jsonb_build_object('volunteerPoints',0,'volunteerLedger',jsonb_build_array()) END;
+   CASE WHEN vol THEN public.mdx_vol_wallet(u)||jsonb_build_object(
+     'volunteerName',coalesce((SELECT nullif(btrim(p.name),'') FROM public.md_profiles p WHERE p.uid=u),''),
+     'volunteerHistory',coalesce((
+       SELECT jsonb_agg(public.mdx_event_info(e)||jsonb_build_object('eventId',e.id,'role',s.role,'group',s.grp,
+            'points',coalesce(round(public.mdx_service(e.id,u),2),0))
+         ORDER BY e.day DESC,e.start_at DESC NULLS LAST,e.title,e.id)
+       FROM public.mdx_staff s JOIN public.mdx_events e ON e.id=s.event_id
+       WHERE s.uid=u AND s.confirmed),'[]'::jsonb))
+   ELSE jsonb_build_object('volunteerPoints',0,'volunteerLedger',jsonb_build_array()) END;
 END $$;
 REVOKE ALL ON FUNCTION public.mdx_dashboard() FROM PUBLIC,anon,authenticated;
 
