@@ -88,7 +88,7 @@ function rankingPage(kind='total'){
   const rows=totals(activityId);
   const act=byId(state.activities,activityId);
 
-  const activityLabel=act?`${fmtDate(act.date)||'日期待补'} · ${act.title}`:'请选择活动';
+  const activityLabel=act?`本场上榜 ${rows.length} 人`:'暂无活动';
   return `
   <div class="${isActivity?'activity-bgpage':'total-bgpage'}">
   <section class="page-shell ${isActivity?'activity-page':'total-page'}">
@@ -96,8 +96,8 @@ function rankingPage(kind='total'){
     <div class="ranking-bg">
       <div class="ranking-card">
         <div class="ranking-toolbar-top ${isActivity?'activity':''}">
-          ${isActivity?`<select id="actSel" class="select activity-select" aria-label="选择活动榜">${state.activities.map(a=>`<option value="${esc(a.id)}" ${a.id===activityId?'selected':''}>${esc((fmtDate(a.date)||'日期待补')+' '+a.title)}</option>`).join('')}</select>`:''}
-          ${isActivity?`<div class="activity-meta-line">${esc(activityLabel)}</div>`:`<div class="activity-meta-line total-meta-line">所有活动的累计积分</div>`}
+          ${isActivity&&act?`<select id="actSel" class="select activity-select" aria-label="选择活动榜">${state.activities.map(a=>`<option value="${esc(a.id)}" ${a.id===activityId?'selected':''}>${esc([fmtDate(a.date),a.title].filter(Boolean).join(' · '))}</option>`).join('')}</select>`:''}
+          ${isActivity?`<div class="activity-meta-line" role="status">${esc(activityLabel)}</div>`:`<div class="activity-meta-line total-meta-line">所有活动的累计积分</div>`}
         </div>
         ${podiumHtml(rows.slice(0,3))}
         <div class="search-row"><input id="searchInput" type="search" class="search long-search" aria-label="搜索孩子姓名" placeholder="搜索孩子姓名"></div><div id="no-result" class="empty" role="status" hidden>没有找到对应的名字</div>
@@ -204,7 +204,7 @@ function bindPage(routeName){
     $('.podium').hidden=!!query;
     $('.table-wrap').hidden=rows.length>0&&!matches;
   }
-  const sel=$('#actSel'); if(sel){sel.onchange=()=>{state.selectedActivity=sel.value; render()}}
+  const sel=$('#actSel'); if(sel){sel.onchange=()=>{state.selectedActivity=sel.value; render({preserveScroll:true});$('#actSel')?.focus({preventScroll:true})}}
   const profileInput=$('#profileNameInput');
   const profileForm=$('#profileSearchForm');
   if(profileInput && profileForm){
