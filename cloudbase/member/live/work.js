@@ -2,8 +2,8 @@
 const admin=PORTAL==='staff',groups=['红组','黄组','蓝组','绿组','紫组'];
 const roles={lead:'带队组',sign:'签到组',stall:'摆摊组',admin:'管理员'};
 const tagOptions=['新会员','常规活动参与','亲子活动','手工实践','志愿服务','资料待完善'];
-let tab=admin?'directory':'events',eventId='',section='roster',filters={},page=0;
-function clearWork(){tab=admin?'directory':'events';eventId='';section='roster';filters={};page=0}
+let tab=admin?'directory':'profile',eventId='',section='roster',filters={},page=0;
+function clearWork(){tab=admin?'directory':'profile';eventId='';section='roster';filters={};page=0}
 function tabs(choices,active,run){
   const bar=box('tabs');bar.setAttribute('role','group');
   for(const [id,name] of Object.entries(choices)){
@@ -38,7 +38,7 @@ function confirmAction(label,action,p,cls='sub',prompt){
   return button(label,()=>{if(confirm(prompt||'确认'+label+'？'))return update(action,p)},cls);
 }
 async function workspace(){
-  const menus=admin?{directory:'家庭名册',events:'活动管理',review:'申请审核',access:'账号权限'}:{events:'现场工作',wallet:'服务积分'};
+  const menus=admin?{directory:'家庭名册',events:'活动管理',review:'申请审核',access:'账号权限'}:{profile:'我的服务',events:'现场工作',wallet:'积分明细'};
   const slot=box('stack content-view '+tab);
   const nav=tabs(menus,tab,async k=>{
     // Another portal may just have enrolled a child, submitted a claim or updated an assignment.
@@ -53,6 +53,7 @@ async function workspace(){
   if(tab==='events')(admin?events:volunteerEvents)(slot);
   if(tab==='review')review(slot);
   if(tab==='wallet')wallet(slot);
+  if(tab==='profile'&&!admin)volunteerProfile(slot);
   if(tab==='access'){
     const u=need(100);
     slot.append(panel(h('开通家庭会员'),hint('仅为已核实身份的现有账号开通。志愿者请在具体活动中分配岗位。'),
@@ -120,6 +121,23 @@ function review(slot){
 function requests(rows,action){
   return list((rows||[]).map(r=>box('tray stack',sub((r.username||r.name)+' · '+r.item),hint([r.cost+' 积分',localTime(r.at),status(r.status)].join(' · ')),
     action&&r.status==='pending'?actions(confirmAction('取消并退回',action,{requestId:r.id,status:'cancelled'},'danger'),confirmAction('确认完成',action,{requestId:r.id,status:'completed'})):null)));
+}
+function volunteerProfile(slot){
+  const history=data.volunteerHistory||(data.events||[]).filter(e=>e.confirmed);
+  const upcoming=(data.events||[]).filter(e=>!e.closed&&e.date>=chinaToday())
+    .sort((a,b)=>a.date.localeCompare(b.date)||String(a.startTime||'99:99').localeCompare(String(b.startTime||'99:99')));
+  const metrics=box('vol-profile-metrics',compact(hint('可用积分'),node('strong','big',String(data.volunteerPoints??0))),
+    compact(hint('已参加活动'),node('strong','big',String(history.length))));
+  const points=panel(compact(eyebrow('志愿服务'),h(data.volunteerName?'你好，'+data.volunteerName:'我的服务记录')),metrics,
+    button('查看积分明细',()=>{tab='wallet';return workspace()},'link'));
+  points.classList.add('vol-profile-hero');
+  const records=panel(h('我参加的活动'),list(history.map(e=>box('vol-profile-row',compact(sub(e.title),hint(eventLabel(e,false)),
+    hint([roles[e.role],e.group].filter(Boolean).join(' · '))),node('strong','num',String(e.points??0)+' 分'))),'还没有已确认的服务记录。'));
+  const next=upcoming[0];
+  const upcomingPanel=next?panel(eyebrow('下一场已安排活动'),h(next.title),hint(eventLabel(next,false)),
+    button('进入现场工作',()=>{eventId=next.id;section='roster';tab='events';return workspace()},'')):
+    panel(h('近期安排'),hint('接到新安排后，会显示在这里。'),(data.events||[]).some(e=>!e.closed)?button('查看现场工作',()=>{tab='events';return workspace()},'sub'):null);
+  slot.append(box('vol-profile-grid',points,upcomingPanel),records);
 }
 function wallet(slot){
   const item=need(),cost=number();
