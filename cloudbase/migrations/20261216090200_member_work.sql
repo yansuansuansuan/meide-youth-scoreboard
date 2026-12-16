@@ -22,7 +22,19 @@ BEGIN
 
  IF p_action='create_event' AND admin THEN
   IF NULLIF(btrim(p_data->>'title'),'') IS NULL OR (p_data->>'date' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$') IS NOT TRUE THEN RAISE EXCEPTION '请填写活动名称和日期'; END IF;
-  INSERT INTO public.mdx_events(title,day,summary,created_by) VALUES(btrim(p_data->>'title'),(p_data->>'date')::date,coalesce(btrim(p_data->>'summary'),''),u) RETURNING id INTO ev;
+  IF EXISTS(SELECT FROM jsonb_each(p_data) kv WHERE kv.key IN ('title','venue','date','summary','startTime','endTime')
+    AND jsonb_typeof(kv.value) NOT IN ('null','string')) THEN RAISE EXCEPTION '请检查活动资料格式'; END IF;
+  e.venue:=coalesce(btrim(p_data->>'venue'),'');
+  IF length(e.venue)>120 THEN RAISE EXCEPTION '活动地点不能超过120字'; END IF;
+  IF EXISTS(SELECT FROM jsonb_each_text(p_data) kv WHERE kv.key IN ('startTime','endTime')
+    AND nullif(kv.value,'') !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$') THEN RAISE EXCEPTION '请选择有效的活动时间'; END IF;
+  e.start_at:=nullif(p_data->>'startTime','')::time;
+  e.end_at:=nullif(p_data->>'endTime','')::time;
+  IF e.end_at IS NOT NULL AND (e.start_at IS NULL OR e.end_at<=e.start_at) THEN RAISE EXCEPTION '请先选择开始时间，结束时间须晚于开始时间'; END IF;
+  INSERT INTO public.mdx_events(title,day,venue,start_at,end_at,summary,created_by)
+   VALUES(btrim(p_data->>'title'),(p_data->>'date')::date,e.venue,e.start_at,e.end_at,coalesce(btrim(p_data->>'summary'),''),u)
+   ON CONFLICT DO NOTHING RETURNING id INTO ev;
+  IF NOT FOUND THEN RAISE EXCEPTION '该地点和时段已创建同名活动，请勿重复创建'; END IF;
   output:=output||jsonb_build_object('id',ev);
  ELSIF p_action='tags' AND admin THEN
   IF NOT EXISTS(SELECT FROM public.mdx_directory WHERE id=m) OR jsonb_typeof(p_data->'tags') IS DISTINCT FROM 'array' THEN RAISE EXCEPTION '请检查孩子及标签'; END IF;
@@ -58,10 +70,18 @@ BEGIN
  ELSIF p_action='link' AND family THEN
   PERFORM FROM public.md_member_children WHERE id=m AND owner_uid=u AND active FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION '仅能关联自己的孩子' USING ERRCODE='42501'; END IF;
+  code:=regexp_replace(code,'[[:space:]]+','','g');
+  IF code IS NULL OR code !~ '^T-[0-9A-F]{32}$' THEN RAISE EXCEPTION '请粘贴完整的临时编号'; END IF;
   SELECT * INTO t FROM public.mdx_temp x WHERE x.code=ops.code FOR UPDATE;
-  IF NOT FOUND OR EXISTS(SELECT FROM public.mdx_links WHERE temp_id=t.id AND status<>'rejected') THEN RAISE EXCEPTION '临时编号无效或已提交审核'; END IF;
+  IF NOT FOUND THEN RAISE EXCEPTION '未找到此临时编号，请核对后再试'; END IF;
+  -- A retry after a lost response must not duplicate a claim or leak another child's identity.
+  SELECT l.id INTO ref FROM public.mdx_links l WHERE l.temp_id=t.id AND l.child=m AND l.status<>'rejected';
+  IF FOUND THEN RETURN output||jsonb_build_object('referenceId',ref,'alreadySubmitted',true); END IF;
+  IF EXISTS(SELECT FROM public.mdx_links WHERE temp_id=t.id AND status<>'rejected') THEN RAISE EXCEPTION '该临时编号已被使用，请联系工作人员'; END IF;
   ev:=t.event_id;
   IF EXISTS(SELECT FROM public.mdx_attendance WHERE event_id=ev AND child=m) THEN RAISE EXCEPTION '本场活动已经关联'; END IF;
+  IF EXISTS(SELECT FROM public.mdx_links l JOIN public.mdx_temp x ON x.id=l.temp_id
+    WHERE x.event_id=ev AND l.child=m AND l.status='pending') THEN RAISE EXCEPTION '该孩子已有本场活动的待审核申请'; END IF;
   INSERT INTO public.mdx_links(temp_id,child) VALUES(t.id,m) RETURNING id INTO ref;
  ELSIF p_action='link_status' AND admin THEN
   SELECT l.id,l.child,l.temp_id INTO ref,m,target FROM public.mdx_links l WHERE l.id=(p_data->>'linkId')::uuid AND l.status='pending' FOR UPDATE;
@@ -71,7 +91,9 @@ BEGIN
   IF st='approved' THEN
    PERFORM FROM public.md_member_children WHERE id=m AND active FOR UPDATE;
    IF NOT FOUND THEN RAISE EXCEPTION '找不到有效会员'; END IF;
-   INSERT INTO public.mdx_attendance(event_id,child,grp,actor) VALUES(ev,m,t.grp,u);
+   INSERT INTO public.mdx_attendance(event_id,child,grp,actor) VALUES(ev,m,t.grp,u) ON CONFLICT DO NOTHING;
+   IF NOT FOUND AND NOT EXISTS(SELECT FROM public.mdx_attendance WHERE event_id=ev AND child=m AND grp=t.grp)
+    THEN RAISE EXCEPTION '该孩子已在其他组签到，请核对后驳回此申请'; END IF;
   END IF;
   UPDATE public.mdx_links SET status=st WHERE id=ref;
  ELSIF p_action='consent' AND family THEN
