@@ -246,3 +246,40 @@ main.family:has(.login){max-width:1000px}
 .vol-profile-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:center;padding:14px 0}
 .vol-profile-row+.vol-profile-row{border-top:1px solid var(--line)}
 @media(max-width:680px){.vol-profile-grid{grid-template-columns:1fr;gap:12px}.vol-profile-row{gap:10px}}
+
+/* Keep related information and actions on one visual line when there is space. */
+.panel-toolbar,.record-heading,.family-primary-actions{display:flex;align-items:center;flex-wrap:wrap;gap:5px 12px;min-width:0}
+.panel-toolbar{justify-content:space-between}
+.panel-toolbar>:first-child{min-width:0;max-width:100%}
+.panel-toolbar>button,.family-primary-actions>button{max-width:100%;width:auto}
+.role-chip{display:inline-flex;align-items:center;max-width:100%;padding:3px 8px;border-radius:999px;font-size:13px;font-weight:650;color:#245740;background:#e4efe7;line-height:1.35;overflow-wrap:anywhere}
+.role-chip:empty{display:none}
+.vol-profile-hero,.vol-profile-next{gap:clamp(12px,2vw,20px);align-content:space-between}
+.vol-profile-hero .link{border:1px solid #e8ffed65;padding-inline:13px;border-radius:999px;text-align:center;white-space:normal}
+.vol-profile-hero .link:hover{background:#ffffff26}
+.vol-profile-hero .panel-toolbar{align-items:center}
+.vol-profile-next .upcoming-actions{display:flex;justify-content:flex-end}
+.vol-profile-next .record-heading{align-items:baseline}
+.vol-profile-row{gap:8px 14px;padding-block:10px}
+.management-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 14px}
+.management-row>.compact{flex:1 1 230px;min-width:0}
+.management-row>.actions{max-width:100%;margin-left:auto}
+.family-primary-actions{justify-content:flex-end}
+@media(min-width:790px){
+ .content-view.directory{grid-template-columns:minmax(0,1fr)}
+ .directory .search-panel{position:static}
+ .directory .search-panel form{grid-template-columns:minmax(0,1.08fr) minmax(0,1.2fr);column-gap:18px}
+ .directory .search-panel form>details,.directory .search-panel form>.actions,.directory .search-panel form>.two:has([type=date]){grid-column:1/-1}
+ .directory .search-panel form>details>.stack{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 12px}
+ .directory .search-panel form>details>.stack>.two{display:contents}
+ .directory .search-panel form>details>.stack>strong,.directory .search-panel form>details>.stack>p{grid-column:1/-1}
+ .directory .search-panel form>.actions{display:flex;justify-content:flex-end}
+ .directory .search-panel form>.actions button{min-width:104px;width:auto}
+ .directory .result-panel{min-height:0}
+}
+@media(max-width:450px){
+ .vol-profile-next .upcoming-actions button{flex:1}
+ .family-primary-actions{justify-content:flex-start}
+ .management-row>.actions{margin-left:0}
+ .directory .search-panel details .two{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+}
