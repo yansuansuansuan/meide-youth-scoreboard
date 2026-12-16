@@ -115,7 +115,7 @@ await staff.getByRole('combobox',{name:'岗位',exact:true}).selectOption('sign'
 await staff.getByRole('button',{name:'保存安排',exact:true}).click();
 await staff.getByText('virtual-vol',{exact:true}).waitFor();
 const vol=await visit('/volunteer/','virtual-vol',390,'reduce');
-await vol.getByRole('heading',{name:'同日另一场',exact:true}).waitFor();
+await vol.getByRole('heading',{name:'我参加的活动',exact:true}).waitFor(); await vol.getByRole('button',{name:'现场工作',exact:true}).click(); await vol.getByRole('heading',{name:'同日另一场',exact:true}).waitFor();
 assert(await vol.getByRole('combobox',{name:'选择活动'}).isVisible());
 assert(await vol.getByRole('combobox',{name:'选择岗位'}).isVisible());
 await vol.getByRole('button',{name:/没有会员码.*临时登记/}).click();
@@ -130,7 +130,7 @@ assert.match(temp.code,/^T-[0-9A-F]{32}$/);
 await family.getByRole('button',{name:'关联临时登记',exact:true}).click();
 await family.getByRole('textbox',{name:'临时编号',exact:true}).fill(temp.code);
 await family.getByRole('button',{name:'提交给工作人员',exact:true}).click();
-await family.getByText('已提交，等工作人员核验',{exact:true}).waitFor();
+await family.getByText('已提交，核对后会补上这场活动记录',{exact:true}).waitFor();
 const inbox=await call('virtual-staff','member_work',{p_action:'dashboard'});
 const claim=inbox.links.find(x=>x.temporaryName==='临时登记测试儿童');assert.equal(claim.status,'pending');
 staff.on('dialog', d=>d.accept());
