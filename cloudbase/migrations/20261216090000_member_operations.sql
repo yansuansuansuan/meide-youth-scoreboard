@@ -3,8 +3,16 @@
 CREATE TABLE public.mdx_events (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), title text NOT NULL CHECK(length(title) BETWEEN 1 AND 100),
  day date NOT NULL, summary text NOT NULL DEFAULT '' CHECK(length(summary)<=1000),
- closed boolean NOT NULL DEFAULT false, created_by text NOT NULL, UNIQUE(day,title)
+ closed boolean NOT NULL DEFAULT false, created_by text NOT NULL
 );
+-- The same activity can run at several venues or in successive sessions.
+-- 24:00 is reserved as the index marker for a missing start, distinct from midnight.
+ALTER TABLE public.mdx_events
+ ADD COLUMN venue text NOT NULL DEFAULT '' CHECK (length(venue)<=120),
+ ADD COLUMN start_at time(0) CHECK(start_at < time '24:00'),
+ ADD COLUMN end_at time(0) CHECK(end_at < time '24:00'),
+ ADD CONSTRAINT mdx_time_range CHECK (end_at IS NULL OR (start_at IS NOT NULL AND end_at>start_at));
+CREATE UNIQUE INDEX mdx_event_slot ON public.mdx_events(day,title,venue,coalesce(start_at,time '24:00'));
 CREATE TABLE public.mdx_staff (
  event_id uuid REFERENCES public.mdx_events NOT NULL, uid text NOT NULL,
  username text NOT NULL, role text NOT NULL CHECK(role IN ('lead','sign','stall')),
