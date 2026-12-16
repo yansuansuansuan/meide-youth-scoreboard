@@ -150,3 +150,5 @@ body{min-height:100svh;display:flex;flex-direction:column}
  @keyframes pub-enter{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+.signup-options .join-inline{display:flex;align-items:center;flex-wrap:wrap;gap:5px 10px;margin-top:22px;font-size:15px}
+.join-inline a{display:inline-flex;align-items:center;gap:6px;font-weight:680;text-decoration:underline;text-underline-offset:4px;min-height:44px}
