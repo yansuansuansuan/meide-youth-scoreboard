@@ -11,11 +11,11 @@ def literal(s):
 def fingerprint(table, key, schema="public"):
     return f"(SELECT ROW(count(*), md5(coalesce(string_agg(md5(to_jsonb(t)::text), '' ORDER BY t.{key}), ''))) FROM {schema}.{table} t)"
 
-def transaction(*, test_hook=""):
+def transaction(*, test_hook="", create_snapshot=False):
     files = sorted((HERE / "migrations").glob("*.sql"))
     base = [f for f in files if f.name.startswith("20261209")]
     member = [f for f in files if f.name.startswith(("20261211", "20261216"))]
-    if len(base) != 2 or len(member) != 11 or len(files) != len(base) + len(member):
+    if len(base) != 2 or len(member) != 12 or not any(f.name=='20261216090300_member_email_registration.sql' for f in member) or len(files) != len(base) + len(member):
         raise RuntimeError("Unexpected release migration set; review scope before release")
     hashfile = lambda p: sha256(p.read_bytes()).hexdigest()
     sql = ["BEGIN;", "SET LOCAL lock_timeout = '4s';", "SET LOCAL statement_timeout = '40s';",
@@ -28,6 +28,12 @@ def transaction(*, test_hook=""):
         sql.append(f"""DO $$ BEGIN IF EXISTS (SELECT 1 FROM public.cloudbase_schema_migrations
           WHERE version={literal(f.stem)}) THEN
           RAISE EXCEPTION 'Membership migration already recorded; abort and reconcile'; END IF; END $$;""")
+    if create_snapshot:
+        protected = (HERE / "release" / "legacy-snapshot.sql").read_text(encoding="utf-8")
+        if protected.count("\nBEGIN;") != 1 or not protected.rstrip().endswith("COMMIT;"):
+            raise RuntimeError("Unexpected snapshot transaction wrapper")
+        snapshot = protected.split("\nBEGIN;",1)[1].rsplit("COMMIT;",1)[0]
+        sql.append(snapshot)
     sql.append("CREATE TEMP TABLE md_release_before ON COMMIT DROP AS SELECT " + ", ".join(
         f"{fingerprint(t,k)}::text AS {t}" for t,k in LEGACY.items()) + ";")
     backup_condition = " OR ".join(
