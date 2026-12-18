@@ -60,7 +60,31 @@ def main() -> int:
           applied_at timestamptz NOT NULL DEFAULT now()
         );
     """)
-    for path in sorted(MIGRATIONS.glob("*.sql")):
+    paths = sorted(MIGRATIONS.glob("*.sql"))
+    members = [p for p in paths if p.name.startswith(("20261211", "20261216"))]
+    if members:
+        recorded = query_object("""
+          SELECT jsonb_build_object(
+            'total', count(*),
+            'member', count(*) FILTER (WHERE version LIKE '20261211%' OR version LIKE '20261216%')
+          ) FROM public.cloudbase_schema_migrations;
+        """) or {}
+        if recorded.get("member") == 0:
+            if os.environ.get("MEIDE_APPROVED_CUTOVER") != "true":
+                raise RuntimeError("Initial membership database migration requires explicit manual cutover approval; no membership data was changed")
+            if int(recorded.get("total", -1)) != 2:
+                raise RuntimeError("Unexpected legacy database baseline; do not proceed")
+            from member_release_sql import transaction
+            release = transaction(create_snapshot=True)
+            encoded = release.encode("utf-8")
+            # The provider CLI accepts SQL as one argument; reject before it can hit the kernel limit.
+            if len(encoded) >= 126000:
+                raise RuntimeError("Atomic release exceeds CLI input guard; use the approved CloudBase SQL console transaction")
+            execute(release)
+            print("Initial membership migrations applied atomically with a verified private legacy snapshot")
+        elif recorded.get("member") != len(members):
+            raise RuntimeError("Membership migration history is incomplete; no per-file writes were attempted")
+    for path in paths:
         version = path.stem
         content = path.read_text(encoding="utf-8")
         checksum = hashlib.sha256(content.encode("utf-8")).hexdigest()

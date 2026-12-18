@@ -15,6 +15,7 @@ FILES = [
     "app.js",
     "styles.css",
     "responsive-media.css",
+    "public-ui.css",
     "home-card-fix.css",
     "total-head-fix.js",
     "cloud-data.js",
@@ -24,7 +25,6 @@ FILES = [
     "admin.js",
     "admin.css",
     "supabase-config.js",
-    "scoreboard-preview.html",
 ]
 DIRS = ["assets", "data"]
 
@@ -57,6 +57,27 @@ def main() -> int:
             raise RuntimeError("Admin config placeholder is missing")
         config_path.write_text(config.replace("__CLOUDBASE_PUBLISHABLE_KEY__", publishable_key), encoding="utf-8")
         copied += sum(1 for path in (BUILD / "admin").rglob("*") if path.is_file())
+    member_source = ROOT / 'cloudbase' / 'member'
+    if member_source.is_dir():
+        from build_member import build
+        sms = os.environ.get("MEIDE_PHONE_OTP_ENABLED") == "1"
+        landing = BUILD / "index.html"
+        html = landing.read_text(encoding="utf-8")
+        if html.count('data-enrollment="staff"') != 1:
+            raise RuntimeError("Missing public enrollment mode")
+        if sms:
+            landing.write_text(html.replace('data-enrollment="staff"', 'data-enrollment="sms"'), encoding="utf-8")
+        for folder, portal in (('member', 'family'), ('member-admin', 'staff'), ('volunteer', 'volunteer')):
+            entry = BUILD / folder / 'index.html'
+            build(entry, portal=portal)
+            rendered = entry.read_text(encoding='utf-8')
+            if f'const FAMILY_SMS_ENABLED = {str(sms).lower()};' not in rendered:
+                raise RuntimeError(f'Inconsistent enrollment mode: {folder}')
+            if 'const DEMO = false;' not in rendered or f'const PORTAL = "{portal}";' not in rendered:
+                raise RuntimeError(f'Invalid production portal mode: {folder}')
+            if any(marker in rendered for marker in ('id="demoRole"', 'id="demoReset"', 'const DEMO = true;', '/preview-api.js', 'preview-parent', '虚构资料，不连接正式系统')):
+                raise RuntimeError(f'Demo controls leaked into production: {folder}')
+            copied += sum(1 for path in (BUILD / folder).rglob('*') if path.is_file())
     print(BUILD)
     print(f"Prepared {copied} public files in {BUILD}", file=sys.stderr)
     return 0
