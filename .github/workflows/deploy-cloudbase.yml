@@ -47,7 +47,7 @@ jobs:
       TCB_REGION: ap-shanghai
       TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
       CLOUDBASE_PUBLISHABLE_KEY: ${{ secrets.CLOUDBASE_PUBLISHABLE_KEY }}
-      TCB_COMMAND: npx --no-install tcb
+      TCB_COMMAND: ./node_modules/.bin/tcb
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
