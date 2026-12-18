@@ -21,14 +21,29 @@ def sql(value: str) -> str:
 
 def execute(statement: str) -> str:
     result = subprocess.run(
-        TCB + ["db", "execute", "--sql", statement],
+        TCB + ["db", "execute", "--sql", statement, "--json"],
         text=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
     if result.returncode:
-        print(result.stdout, file=sys.stderr)
-        print(result.stderr, file=sys.stderr)
+        print(f"CloudBase CLI execution status={result.returncode}; sql_bytes={len(statement.encode('utf-8'))}; stdout_bytes={len(result.stdout)}; stderr_bytes={len(result.stderr)}", file=sys.stderr)
+        # Report provider diagnostic metadata without printing rows or private SQL.
+        try:
+            payload = json.loads(result.stdout)
+            error = payload.get("error") or payload.get("Error") or {}
+            if isinstance(error, dict):
+                for key in ("code", "Code", "requestId", "RequestId"):
+                    value = error.get(key)
+                    if isinstance(value, str) and len(value) < 140 and all(c.isalnum() or c in "._-" for c in value):
+                        print(f"{key}={value}", file=sys.stderr)
+                message = str(error.get("message") or error.get("Message") or "")
+                # Only surface expected diagnostic categories, never arbitrary provider text.
+                for category in ("permission denied", "syntax error", "timeout", "too long", "too large", "not supported", "multiple statements", "already exists", "does not exist", "Unexpected legacy migration baseline", "Legacy backup differs from production", "Historical data changed"):
+                    if category.lower() in message.lower():
+                        print(f"Provider diagnostic: {category}", file=sys.stderr)
+        except (ValueError, TypeError, AttributeError):
+            pass
         raise RuntimeError("CloudBase SQL execution failed")
     return result.stdout + result.stderr
 
@@ -80,6 +95,8 @@ def main() -> int:
             # The provider CLI accepts SQL as one argument; reject before it can hit the kernel limit.
             if len(encoded) >= 126000:
                 raise RuntimeError("Atomic release exceeds CLI input guard; use the approved CloudBase SQL console transaction")
+            # Confirm that the provider can accept a multi-statement transaction before cutover.
+            execute("BEGIN; SELECT 1; ROLLBACK;")
             execute(release)
             print("Initial membership migrations applied atomically with a verified private legacy snapshot")
         elif recorded.get("member") != len(members):
