@@ -1,0 +1,85 @@
+name: V2 isolated preview deploy
+
+# 仅部署新版预览到同一 CloudBase 环境的 /v2/ 子路径。
+# 不覆盖正式首页 index.html、不执行数据库迁移、不改动任何历史数据或权限。
+on:
+  workflow_dispatch:
+  push:
+    branches: [preview/v2-login]
+    paths:
+      - "v2/**"
+      - ".github/workflows/v2-preview.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v2-preview
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_REGION: ap-shanghai
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "20"
+
+      - name: Verify preview bundle integrity
+        run: |
+          set -euo pipefail
+          test -f v2/index.html
+          test -f v2/config.js
+          test -f v2/portal.js
+          test -f v2/demo.html
+          test -f v2/member/index.html
+          test -f v2/volunteer/index.html
+          test -f v2/member-admin/index.html
+          test -f v2/assets/yaya.webp
+          grep -q 'const DEMO = false;' v2/member/index.html
+          grep -q 'const PORTAL = "family";' v2/member/index.html
+          grep -q 'const PORTAL = "volunteer";' v2/volunteer/index.html
+          grep -q 'const PORTAL = "staff";' v2/member-admin/index.html
+          echo "Preview bundle OK"
+
+      - name: Install pinned CloudBase CLI
+        run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+
+      - name: Authenticate
+        run: |
+          set -euo pipefail
+          test -n "$TCB_API_KEY"
+          npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+
+      - name: Record pre-deploy production homepage checksum
+        run: |
+          set -euo pipefail
+          site="https://${TCB_ENV_ID}-1524367078.tcloudbaseapp.com"
+          curl --fail --silent --show-error "$site/" -o /tmp/home-before.html
+          sha256sum /tmp/home-before.html > /tmp/home-before.sha
+
+      - name: Deploy ONLY v2/ to the v2/ sub-path
+        run: npx --no-install tcb hosting deploy v2 v2 -e "$TCB_ENV_ID"
+
+      - name: Verify isolated preview and untouched production
+        run: |
+          set -euo pipefail
+          site="https://${TCB_ENV_ID}-1524367078.tcloudbaseapp.com"
+          for path in v2/ v2/config.js v2/portal.js v2/demo.html v2/member/ v2/volunteer/ v2/member-admin/ v2/assets/yaya.webp; do
+            curl --fail --silent --show-error --retry 5 --retry-delay 3 "$site/$path" -o /dev/null
+            echo "OK /$path"
+          done
+          curl --fail --silent --show-error --retry 5 --retry-delay 3 "$site/v2/" -o /tmp/v2-home.html
+          grep -q '欢迎回来' /tmp/v2-home.html
+          grep -q '工作人员登录' /tmp/v2-home.html
+          grep -q 'assets/yaya.webp' /tmp/v2-home.html
+          curl --fail --silent --show-error "$site/" -o /tmp/home-after.html
+          sha256sum -c /tmp/home-before.sha
+          echo "PASS: v2 preview live; production homepage unchanged"

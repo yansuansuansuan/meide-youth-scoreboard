@@ -1,0 +1,68 @@
+/* 美德少年 · 三端统一视觉增强层
+   仅作用于视觉表现，不修改任何功能、鉴权、数据与交互逻辑。
+   与登录门户共用同一套 token：森林绿 / 嫩芽绿 / 奶油暖光 / 系统字体栈 */
+:root{
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+  --ink:#123028;--ink-soft:#3c564c;--muted:#6b7f76;
+  --forest:#123e32;--green:#17633f;--green-2:#2b7d55;
+  --leaf:#d9f38d;--cream:#fff7e6;--sun:#ffd978;
+  --ease:cubic-bezier(.22,.79,.25,1);
+  font-family:var(--font);
+}
+body{font-family:var(--font);color:var(--ink);
+  background:radial-gradient(ellipse at 4% 2%,#eef6e7,transparent 44%),
+             radial-gradient(ellipse at 96% 10%,#fdf5e4,transparent 40%),
+             radial-gradient(ellipse at 60% 100%,#eaf5ed,transparent 46%),#f6f8f4}
+::selection{background:var(--leaf);color:var(--forest)}
+.brand{letter-spacing:-.03em;font-weight:760}
+.brand .leaf{background:linear-gradient(135deg,#8cb84b,#4f7f2b)}
+header{background:#fbfdfad9}
+
+/* 登录页：与门户一致的柔和光晕、卡片质感、芽芽动效 */
+body:has(.login){overflow-x:hidden}
+.login{animation:uniCardIn .75s var(--ease) both}
+@keyframes uniCardIn{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+.login .welcome{position:relative;isolation:isolate}
+.login .welcome:before{content:"";position:absolute;z-index:-1;inset:-6% 4% 18%;
+  border-radius:51% 49% 42% 58% / 58% 62% 38% 42%;
+  background:radial-gradient(circle at 78% 22%,#ffe9b388,transparent 26%),
+             linear-gradient(145deg,#dff1cd,#f4f9e9 60%,#fff4dc);
+  transform:rotate(-6deg);animation:uniBlob 18s ease-in-out infinite}
+@keyframes uniBlob{0%,100%{transform:rotate(-6deg) scale(1)}50%{transform:rotate(-3deg) scale(1.04)}}
+.login .welcome:after{content:"✦  ✧";position:absolute;z-index:-1;right:2%;top:6%;
+  font-size:26px;color:#f2bf49;letter-spacing:14px;animation:uniTwinkle 4.5s ease-in-out infinite}
+@keyframes uniTwinkle{0%,100%{opacity:.5;transform:translateY(0)}50%{opacity:1;transform:translateY(-6px)}}
+.login .welcome .mascot{filter:drop-shadow(0 20px 16px #62843d28);animation:uniFloat 5.4s ease-in-out infinite}
+@keyframes uniFloat{0%,100%{transform:translateY(0) rotate(-1deg)}50%{transform:translateY(-10px) rotate(1deg)}}
+.login .welcome h1{letter-spacing:-.045em;font-weight:790;color:var(--forest)}
+.login .panel{border-radius:28px;border:1px solid #ffffff;
+  box-shadow:0 28px 70px -34px #1e4e3436,0 2px 6px #0a42200d,inset 0 1px 0 #ffffff;
+  background:#ffffffed;backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px)}
+.login .panel h2{letter-spacing:-.035em;color:var(--forest)}
+.login button[type=submit],form>button:not(.sub,.link,.danger){position:relative;overflow:hidden;
+  background:linear-gradient(135deg,#1c6f47,#124e38);box-shadow:0 10px 24px -10px #12503a80}
+.login button[type=submit]:hover{filter:brightness(1.05)}
+.login input,.login select,.login textarea{border-radius:14px;border-color:#d6e1d8;background:#fbfdfa}
+.login input:focus,.login select:focus,.login textarea:focus{border-color:var(--green);box-shadow:0 0 0 4px #17633f18}
+.login nav a{border-radius:12px;font-weight:580}
+.login nav a:hover{background:#f0f6f0;text-decoration:none}
+
+/* 工作台：卡片进阶质感与细腻入场 */
+.panel{box-shadow:0 1px 2px #0e402208,0 14px 36px -22px #17492826,inset 0 0 0 1px #1439210b}
+.enter{animation:uniEnter .38s var(--ease) both}
+@keyframes uniEnter{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.big{letter-spacing:-.045em;font-weight:760}
+.stats .stat,.family-block{transition:transform .22s var(--ease),box-shadow .22s}
+@media(hover:hover){.stats .stat:hover,.family-block:hover{transform:translateY(-2px)}}
+button:not(.rowbutton,.link,.sub,.danger,[disabled],#close):hover{filter:brightness(1.05)}
+.tabs button[aria-pressed=true]{background:var(--forest)}
+
+@media(max-width:700px){
+  .login .welcome:before{inset:-4% 6% 16%}
+  .login .welcome .mascot{animation:uniFloatSm 5.4s ease-in-out infinite}
+}
+@keyframes uniFloatSm{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+@media(prefers-reduced-motion:reduce){
+  .login,.login .welcome:before,.login .welcome:after,.login .welcome .mascot,.enter{animation:none!important}
+  .stats .stat,.family-block{transition:none!important}
+}

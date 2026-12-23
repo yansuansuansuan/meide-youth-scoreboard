@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>美德少年 · 登录</title>
+  <meta name="theme-color" content="#f6f8f4">
+  <meta name="description" content="美德少年公益活动管理及成长积分系统">
+  <link rel="stylesheet" href="portal.css">
+</head>
+<body>
+  <div class="ambient" aria-hidden="true"><span class="orb a"></span><span class="orb b"></span><span class="orb c"></span></div>
+
+  <header class="topbar">
+    <a class="brand" href="/v2/">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 36 34" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"><path d="M18 29V17"/><path d="M18 21Q2 21 2 5Q18 4 18 21ZM18 21Q18 4 34 5Q34 21 18 21Z" fill="#d9f38d" stroke="#4f7f2b"/><path d="m11 15 7 6 7-6"/></svg></span>
+      <span>美德少年</span>
+      <span class="brand-sub">公益活动管理 · 成长积分</span>
+    </a>
+    <span class="spacer"></span>
+    <a class="top-link" href="https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com/#/total">成长积分榜</a>
+  </header>
+
+  <main class="stage">
+    <section class="showcase" aria-label="品牌介绍">
+      <div class="brandhead">
+        <p class="eyebrow"><span class="dot"></span>让善意发芽 · 让成长发生</p>
+        <h1>每一次参与，<br>都<em>有迹可循</em>。</h1>
+        <p class="lead">从报名、参加活动，到公益积分与成长记录。<br>一个账号，连接孩子、家庭与志愿者的共同成长。</p>
+      </div>
+
+      <div class="mascot-scene" id="scene" aria-hidden="true">
+        <span class="halo main"></span>
+        <span class="orbit one"><span class="bead"></span></span>
+        <span class="orbit two"><span class="bead"></span></span>
+        <span class="spark s1">✦</span><span class="spark s2">✧</span><span class="spark s3">✦</span>
+        <img class="yaya" id="yaya" src="assets/yaya.webp" alt="">
+        <div class="chip c1"><span class="ci"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21v-7Q2 14 2 4Q12 4 12 14Q12 4 22 4Q22 14 12 14Z"/></svg></span><span>公益积分<small>每一次参与都留痕</small></span></div>
+        <div class="chip c2"><span class="ci"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20.5S3.5 15 3.5 9.2a4.6 4.6 0 0 1 8.5-2.4 4.6 4.6 0 0 1 8.5 2.4c0 5.8-8.5 11.3-8.5 11.3Z"/></svg></span><span>成长记录<small>陪伴与看见</small></span></div>
+      </div>
+
+      <div class="foot"><b>芽芽</b><span>美德少年吉祥物</span><span>·</span><span>武汉市美德青年志愿服务中心</span></div>
+    </section>
+
+    <div class="auth-wrap">
+      <section class="auth" aria-label="登录与注册">
+        <div id="viewLogin">
+          <p class="kicker" id="kicker">MEDE YOUTH · FAMILY</p>
+          <h2 id="title">欢迎回来</h2>
+          <p class="sub" id="sub">使用工作人员发放的家庭账号，查看孩子的公益积分与成长记录。</p>
+
+          <div class="seg" id="seg" data-mode="family" role="tablist" aria-label="登录入口">
+            <span class="thumb" aria-hidden="true"></span>
+            <button type="button" role="tab" data-mode="family" aria-selected="true">家长登录</button>
+            <button type="button" role="tab" data-mode="staff" aria-selected="false">工作人员登录</button>
+          </div>
+
+          <form id="form" novalidate>
+            <div class="field">
+              <label for="user">用户名</label>
+              <div class="input-wrap"><input id="user" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="100" placeholder="家庭用户名" required></div>
+            </div>
+            <div class="field">
+              <label for="pass">密码</label>
+              <div class="input-wrap">
+                <input id="pass" name="password" type="password" autocomplete="current-password" placeholder="请输入密码" required>
+                <button type="button" class="pw-toggle" id="pwToggle" aria-label="显示密码"></button>
+              </div>
+            </div>
+            <button class="btn-primary" id="submit" type="submit"><span>登录</span></button>
+          </form>
+
+          <div id="msg" class="msg" role="alert" aria-live="polite"></div>
+          <div class="auth-note" id="note"></div>
+
+          <div class="auth-foot">
+            <button type="button" class="linkbtn" id="guideBtn">第一次参加？查看开通指南 ›</button>
+            <p class="hintline">忘记密码请联系活动工作人员</p>
+          </div>
+        </div>
+
+        <div id="viewGuide" class="view" hidden>
+          <p class="kicker">GET STARTED</p>
+          <h2>开通家庭会员</h2>
+          <p class="sub">新家庭由工作人员现场核实身份后发放账号，一次建档即可关联多个孩子。</p>
+          <ol class="steps">
+            <li><span class="n">1</span><span><strong>现场核对</strong><small>在活动签到处找工作人员，核对监护人身份和联系电话。</small></span></li>
+            <li><span class="n">2</span><span><strong>领取账号</strong><small>使用工作人员发放的用户名和密码登录。</small></span></li>
+            <li><span class="n">3</span><span><strong>一次建档</strong><small>一个家庭账号可以添加多个孩子，各自记录积分与成长。</small></span></li>
+          </ol>
+          <div class="auth-foot"><button type="button" class="linkbtn" id="backLogin">← 已有账号，去登录</button></div>
+        </div>
+
+        <div id="viewRoles" class="view" hidden></div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <span>© 美德少年成长积分系统</span>
+    <span class="sep">·</span>
+    <a href="https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com/#/total">公开积分榜</a>
+    <span class="sep">·</span>
+    <a href="https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com/stars/">拥抱星星项目</a>
+    <span class="sep">·</span>
+    <a href="/v2/demo.html">界面演示（合成数据）</a>
+  </footer>
+
+  <script src="config.js"></script>
+  <script src="portal.js"></script>
+</body>
+</html>
