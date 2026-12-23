@@ -38,11 +38,18 @@ jobs:
           test -f v2/index.html
           test -f v2/config.js
           test -f v2/portal.js
+          test -f v2/portal.css
+          test -f v2/staff.html
+          test -f v2/staff.js
           test -f v2/demo.html
           test -f v2/member/index.html
           test -f v2/volunteer/index.html
           test -f v2/member-admin/index.html
-          test -f v2/assets/yaya.webp
+          test -f v2/assets/yaya-parts/body.png
+          test -f v2/assets/yaya-parts/arm.png
+          test -f v2/assets/yaya-parts/head.png
+          test -f v2/assets/yaya-parts/eyes.png
+          test -f v2/assets/yaya-parts/leaf.png
           grep -q 'const DEMO = false;' v2/member/index.html
           grep -q 'const PORTAL = "family";' v2/member/index.html
           grep -q 'const PORTAL = "volunteer";' v2/volunteer/index.html
@@ -72,14 +79,16 @@ jobs:
         run: |
           set -euo pipefail
           site="https://${TCB_ENV_ID}-1524367078.tcloudbaseapp.com"
-          for path in v2/ v2/config.js v2/portal.js v2/demo.html v2/member/ v2/volunteer/ v2/member-admin/ v2/assets/yaya.webp; do
+          for path in v2/ v2/config.js v2/portal.js v2/portal.css v2/staff.html v2/staff.js v2/demo.html v2/member/ v2/volunteer/ v2/member-admin/ v2/assets/yaya-parts/body.png; do
             curl --fail --silent --show-error --retry 5 --retry-delay 3 "$site/$path" -o /dev/null
             echo "OK /$path"
           done
           curl --fail --silent --show-error --retry 5 --retry-delay 3 "$site/v2/" -o /tmp/v2-home.html
-          grep -q '欢迎回来' /tmp/v2-home.html
           grep -q '工作人员登录' /tmp/v2-home.html
-          grep -q 'assets/yaya.webp' /tmp/v2-home.html
+          grep -q 'assets/yaya-parts/body.png' /tmp/v2-home.html
+          grep -q '我是家长' /tmp/v2-home.html
+          grep -q '我是志愿者' /tmp/v2-home.html
+          if grep -q '欢迎回来' /tmp/v2-home.html; then echo "FAIL: stale copy"; exit 1; fi
           curl --fail --silent --show-error "$site/" -o /tmp/home-after.html
           sha256sum -c /tmp/home-before.sha
           echo "PASS: v2 preview live; production homepage unchanged"
