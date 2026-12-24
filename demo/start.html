@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>内部演示 · 美德少年 · 成长积分系统</title>
+  <meta name="theme-color" content="#f6f8f4">
+  <link rel="stylesheet" href="portal.css">
+<meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; form-action 'self'; object-src 'none'">
+</head>
+<body>
+  <div class="ambient" aria-hidden="true"><span class="orb a"></span><span class="orb b"></span><span class="orb c"></span></div>
+
+  <!-- 顶部导航 -->
+  <header class="topbar">
+    <a class="brand" href="#/home" data-nav="home">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 36 34" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"><path d="M18 29V17"/><path d="M18 21Q2 21 2 5Q18 4 18 21ZM18 21Q18 4 34 5Q34 21 18 21Z" fill="#d9f38d" stroke="#4f7f2b"/><path d="m11 15 7 6 7-6"/></svg></span>
+      <span>美德少年</span>
+    </a>
+    <nav class="nav" id="nav" aria-label="网站导航">
+      <a href="#/home" data-nav="home">首页</a>
+      <a href="#/total" data-gate="total">总积分榜</a>
+      <a href="#/activity" data-gate="activity">活动榜</a>
+      <a href="#/intro" data-gate="intro">活动介绍</a>
+      <a href="#/gallery" data-gate="gallery">往期精彩</a>
+      <a href="#/signup" data-gate="signup">报名入口</a>
+      <a href="#/archive" data-gate="archive">成长档案</a>
+    </nav>
+    <div class="nav-right">
+      <button type="button" class="nav-auth" id="navAuth">登录 / 注册</button>
+      <button type="button" class="menu-btn" id="menuBtn" aria-label="打开导航" aria-expanded="false" aria-controls="nav">
+        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 8H21"/><path d="M3 16H21"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- 首页 / 功能视图 内容区 -->
+  <main id="view" class="view" tabindex="-1"></main>
+
+  <!-- 页脚 -->
+  <footer class="footer">
+    <span>© 美德少年成长积分系统</span>
+    <span class="sep">·</span>
+    <a class="staff-entry" href="staff-single.html">工作人员登录</a>
+  </footer>
+
+  <!-- 统一登录 / 注册弹窗 -->
+  <dialog id="authModal" class="auth-modal" aria-label="登录或注册">
+    <div class="modal-inner">
+      <button type="button" class="modal-close" id="modalClose" aria-label="关闭窗口"></button>
+      <div id="modalBody" class="modal-body"></div>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status"></div>
+
+  <script src="config.js"></script>
+  <script src="demo-api-single.js"></script>
+  
+  <script src="portal-single.js"></script>
+  <script src="yaya-login-v16.js"></script>
+</body>
+</html>

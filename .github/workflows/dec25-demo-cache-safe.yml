@@ -1,0 +1,39 @@
+name: Publish cache-safe single-account demo entry
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: [".github/workflows/dec25-demo-cache-safe.yml"]
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "20"
+      - name: Stage only new demo filenames
+        run: |
+          set -euo pipefail
+          mkdir -p patch/{member,volunteer,member-admin}
+          cp demo/start.html demo/*-single.js demo/*-single.html patch/
+          for role in member volunteer member-admin; do cp "demo/$role/start.html" "patch/$role/start.html"; done
+          node --check patch/demo-api-single.js && node --check patch/portal-single.js && node --check patch/staff-single.js
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - run: npx --no-install tcb hosting deploy patch demo -e "$TCB_ENV_ID"
+      - name: Verify uncached entry and three roles
+        run: |
+          set -euo pipefail
+          for path in start.html demo-api-single.js portal-single.js staff-single.html staff-single.js member/start.html volunteer/start.html member-admin/start.html signup-single.html; do
+            curl --fail --silent --show-error --retry 6 --retry-all-errors --retry-delay 4 "https://wuhanmeide.com/demo/$path" -o /dev/null
+            echo "OK /demo/$path"
+          done
+          curl --fail --silent --show-error "https://wuhanmeide.com/demo/start.html" | grep -q 'portal-single.js'
