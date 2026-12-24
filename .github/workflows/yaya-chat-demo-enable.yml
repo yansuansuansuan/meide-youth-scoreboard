@@ -1,0 +1,60 @@
+name: Enable capped Yaya live model for tomorrow demo
+on:
+  push:
+    branches: [dot/yaya-chat-20261224]
+    paths: ['.github/workflows/yaya-chat-demo-enable.yml']
+permissions:
+  contents: read
+concurrency:
+  group: yaya-chat-demo-enable
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      CLOUDBASE_PUBLISHABLE_KEY: ${{ secrets.CLOUDBASE_PUBLISHABLE_KEY }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - run: |
+          npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+          npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$ENV_ID" --json
+      - name: Install only capped sandbox demo quota RPC
+        run: |
+          set -euo pipefail
+          npx --no-install tcb db execute --sql "$(cat yaya-chat/reserve-demo.sql)" --json > /tmp/yaya-demo-db.json
+      - name: Server code-only update preserving existing TokenHub secret
+        run: |
+          set -euo pipefail
+          node --check yaya-chat/functions/yaya-chat-api/index.js
+          chmod +x yaya-chat/functions/yaya-chat-api/scf_bootstrap
+          python - <<'PY'
+          import os,json
+          from pathlib import Path
+          root=Path('yaya-chat')
+          root.joinpath('functions/yaya-chat-api/demo-public-config.json').write_text(json.dumps({'publishable':os.environ['CLOUDBASE_PUBLISHABLE_KEY']}))
+          root.joinpath('cloudbaserc.local.json').write_text(json.dumps({"envId":os.environ["ENV_ID"],"region":"ap-shanghai","functionRoot":"functions","functions":[{"name":"yaya-chat-api","handler":"index.main"}]}))
+          PY
+          cd yaya-chat
+          npx --no-install tcb --config-file cloudbaserc.local.json fn code update yaya-chat-api --deployMode zip
+      - name: Ensure new chat API route only if absent
+        run: |
+          set -euo pipefail
+          code=$(curl -sS -o /dev/null -w '%{http_code}' https://wuhanmeide.com/yaya-chat-api || true)
+          if [ "$code" = "404" ]; then
+            printf 'y\n' | npx --no-install tcb gateway route add -e "$ENV_ID" -d wuhanmeide.com --path /yaya-chat-api --target 'function:yaya-chat-api:$DEFAULT' --path-transmission
+          fi
+      - name: Safe demo test and authentication guard
+        run: |
+          set -euo pipefail
+          domain=https://wuhanmeide.com
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"message":"你好"}' "$domain/yaya-chat-api")" = 401
+          curl -fsS --max-time 25 -X POST -H "Origin: $domain" -H 'Content-Type: application/json' -d '{"message":"和朋友吵架以后怎样和好？","demo":true}' "$domain/yaya-chat-api" > /tmp/yaya-test.json
+          node -e 'const j=require("/tmp/yaya-test.json"); if(j.source!=="ai"||!j.reply)process.exit(1); console.log("AI response validated:",j.elapsedMs,"ms")'
