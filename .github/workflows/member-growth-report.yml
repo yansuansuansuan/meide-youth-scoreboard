@@ -1,0 +1,91 @@
+name: Improve shared activity growth report and photo roles
+on:
+  push:
+    branches: [dot/yaya-chat-20261224]
+    paths: ['.github/workflows/member-growth-report.yml']
+permissions:
+  contents: read
+concurrency:
+  group: meide-member-photo-display
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      DOMAIN: https://wuhanmeide.com
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Build exact three current role pages
+        run: |
+          set -euo pipefail
+          mkdir -p report-patch
+          for role in member volunteer member-admin; do
+            curl -fsS --retry 4 "$DOMAIN/v2/$role/?report=$GITHUB_RUN_ID" -o "report-patch/$role.html"
+            python yaya-chat/reports/patch.py "report-patch/$role.html"
+          done
+          grep -q family-direct-album-20261224 report-patch/member.html
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          root=Path('report-patch')
+          a=(root/'member.html').read_text()
+          direct=a[a.index('function parentActivities(c,d){'):a.index('function redeem(c,d){')]
+          assert 'family-album-tile' in direct and '允许接收本场照片' not in direct
+          for role in ('volunteer','member-admin'):
+              p=root/(role+'.html')
+              s=p.read_text()
+              start=s.index('function parentActivities(c,d){');end=s.index('function redeem(c,d){',start)
+              p.write_text(s[:start]+direct+s[end:])
+          for f in root.glob('*.html'):
+              s=f.read_text()
+              for i,m in enumerate(re.finditer(r'<script\b[^>]*>(.*?)</script>',s,re.S)):
+                  if m.group(1).strip():Path('/tmp/report-'+f.stem+'-'+str(i)+'.js').write_text(m.group(1))
+          PY
+          for f in /tmp/report-*.js; do node --check "$f"; done
+          for role in member volunteer member-admin; do
+            node yaya-chat/reports/test.cjs "report-patch/$role.html"
+            ! grep -q '允许接收本场照片' "report-patch/$role.html"
+          done
+          node yaya-chat/photos/test.cjs report-patch/member.html
+      - name: Authenticate
+        run: |
+          npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+          npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$ENV_ID" --json
+      - name: Install staff-only update RPC for shared activity description, without changing data
+        run: |
+          set -euo pipefail
+          npx --no-install tcb db execute --sql "$(cat yaya-chat/reports/context.sql)" --json > /tmp/report-rpc.json
+          echo "Added staff-only context editor. No activity or child records modified."
+      - name: Upload only three role HTML files
+        run: |
+          set -euo pipefail
+          for role in member volunteer member-admin; do
+            npx --no-install tcb hosting deploy "report-patch/$role.html" "domain-main-v2/$role/index.html" -e "$ENV_ID"
+          done
+      - name: Purge exact role page URLs
+        run: |
+          npx --no-install tcb gateway cache purge "$DOMAIN/member/" "$DOMAIN/member/index.html" "$DOMAIN/v2/member/" "$DOMAIN/v2/member/index.html" "$DOMAIN/volunteer/" "$DOMAIN/volunteer/index.html" "$DOMAIN/v2/volunteer/" "$DOMAIN/v2/volunteer/index.html" "$DOMAIN/member-admin/" "$DOMAIN/member-admin/index.html" "$DOMAIN/v2/member-admin/" "$DOMAIN/v2/member-admin/index.html" -d wuhanmeide.com -e "$ENV_ID" -t url -y
+      - name: Verify actual live pages and preserved demo link
+        run: |
+          set -euo pipefail
+          for role in member volunteer member-admin; do
+            for i in $(seq 1 15); do
+              curl -fsS --max-time 12 "$DOMAIN/v2/$role/" -o "/tmp/live-$role.html" || true
+              if grep -q meide-growth-report-20261224 "/tmp/live-$role.html"; then break; fi
+              sleep 3
+            done
+            grep -q meide-growth-report-20261224 "/tmp/live-$role.html"
+            node yaya-chat/reports/test.cjs "/tmp/live-$role.html"
+            ! grep -q '允许接收本场照片' "/tmp/live-$role.html"
+          done
+          node yaya-chat/photos/test.cjs /tmp/live-member.html
+          curl -fsS "$DOMAIN/" | grep -q '内部演示'
+          curl -fsS "$DOMAIN/demo/ai-start.html" -o /dev/null
