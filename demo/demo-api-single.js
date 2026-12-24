@@ -122,6 +122,8 @@
   const reset=document.createElement('button');reset.type='button';reset.textContent='重置演示数据';reset.style.cssText='font:inherit;border:0;background:none;text-decoration:underline;color:inherit;cursor:pointer;padding:6px';reset.onclick=()=>switchAccount('reset');
   const note=document.createElement('span');note.textContent='不发送真实短信 · 不连接正式库';note.style.cssText='font-size:12px;opacity:.8;white-space:nowrap';
   inner.append(title,label,note,reset);div.append(inner);document.body.prepend(div);
+  // Keep the website navigation beneath the demo selector at every viewport width.
+  const header=document.querySelector('body > header');const syncHeight=()=>{if(header)header.style.top=div.getBoundingClientRect().height+'px';const sub=document.querySelector('.search-panel');if(sub)sub.style.top=(div.getBoundingClientRect().height+80)+'px'};syncHeight();if(window.ResizeObserver)new ResizeObserver(syncHeight).observe(div);else window.addEventListener('resize',syncHeight);
   if(!token&&which==='register'){setTimeout(()=>{const b=document.getElementById('navAuth');if(b)b.click()},200)}
  });
 })();
