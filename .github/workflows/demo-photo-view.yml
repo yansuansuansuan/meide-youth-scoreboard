@@ -1,0 +1,60 @@
+name: Demo private photo viewing
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/demo-photo-view.yml','demo/remove-receive-toggle.py']
+permissions:
+  contents: read
+concurrency:
+  group: isolated-demo-photo-view
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "20"
+      - name: Patch only shared demo role views and check changed source
+        run: |
+          set -euo pipefail
+          python3 demo/remove-receive-toggle.py
+          node --check demo/demo-api-single.js
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,subprocess
+          for p in [Path('demo/member/start.html'),Path('demo/member-admin/start.html'),Path('demo/volunteer/start.html')]:
+              s=p.read_text()
+              for i,js in enumerate(re.findall(r'<script>([\s\S]*?)</script>',s)):
+                  tmp=Path('/tmp/demo-photo-check.js');tmp.write_text(js)
+                  subprocess.run(['node','--check',str(tmp)],check=True)
+          PY
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Deploy only affected demo files
+        run: |
+          set -euo pipefail
+          for p in demo/demo-api-single.js demo/member/start.html demo/member-admin/start.html demo/volunteer/start.html; do
+            npx --no-install tcb hosting deploy "$p" "$p" -e "$TCB_ENV_ID"
+          done
+      - name: Verify actual static deployment and intact AI/demo entry
+        run: |
+          set -euo pipefail
+          BASE=https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com
+          for p in demo/demo-api-single.js demo/member/start.html demo/member-admin/start.html demo/volunteer/start.html; do
+            for i in $(seq 1 5); do
+              curl -fsS --max-time 12 "$BASE/$p?verify=${GITHUB_RUN_ID}-$i" -o /tmp/photo-check || true
+              if cmp "$p" /tmp/photo-check; then break; fi
+              sleep 4
+            done
+            cmp "$p" /tmp/photo-check
+          done
+          curl -fsS --max-time 15 "https://wuhanmeide.com/demo/ai-start.html?verify=${GITHUB_RUN_ID}" | grep -F 'yaya-chat-demo-v2.js'
+          echo 'Exact isolated demo files verified; AI entry unchanged.'
