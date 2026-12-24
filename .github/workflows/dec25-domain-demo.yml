@@ -2,7 +2,7 @@ name: Dec25 isolated demo incremental update
 on:
   push:
     branches: [dot/dec25-domain-demo]
-    paths: ["demo/demo-api.js", "demo/portal.js", ".github/workflows/dec25-domain-demo.yml"]
+    paths: ["demo/demo-api-single.js", ".github/workflows/dec25-domain-demo.yml"]
 permissions:
   contents: read
 concurrency:
@@ -22,21 +22,23 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "20"
-      - run: node --check demo/demo-api.js && node --check demo/portal.js
+      - run: node --check demo/demo-api-single.js
       - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
       - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
-      - name: Deploy only the two changed demo JavaScript files
-        run: |
-          set -euo pipefail
-          npx --no-install tcb hosting deploy demo/demo-api.js demo/demo-api.js -e "$TCB_ENV_ID"
-          npx --no-install tcb hosting deploy demo/portal.js demo/portal.js -e "$TCB_ENV_ID"
-      - name: Verify single demo account on official domain
+      - name: Deploy only the isolated single-account demo script
+        run: npx --no-install tcb hosting deploy demo/demo-api-single.js demo/demo-api-single.js -e "$TCB_ENV_ID"
+      - name: Verify updated demo and unchanged project routes
         run: |
           set -euo pipefail
           for i in $(seq 1 15); do
-            curl --fail --silent "https://wuhanmeide.com/demo/demo-api.js?check=${GITHUB_RUN_ID}-$i" -o /tmp/demo-api.js || true
-            curl --fail --silent "https://wuhanmeide.com/demo/portal.js?check=${GITHUB_RUN_ID}-$i" -o /tmp/portal.js || true
-            if cmp --silent demo/demo-api.js /tmp/demo-api.js && cmp --silent demo/portal.js /tmp/portal.js; then echo 'Verified exact updated files'; exit 0; fi
+            curl --fail --silent "https://wuhanmeide.com/demo/demo-api-single.js?check=${GITHUB_RUN_ID}-$i" -o /tmp/demo-api.js || true
+            if cmp --silent demo/demo-api-single.js /tmp/demo-api.js; then
+              for route in demo/start.html demo/member/start.html demo/volunteer/start.html demo/member-admin/start.html stars/; do
+                curl --fail --silent "https://wuhanmeide.com/$route" -o /dev/null
+              done
+              echo 'Verified exact updated demo script and demo entry points'
+              exit 0
+            fi
             sleep 5
           done
           exit 1
