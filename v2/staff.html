@@ -6,23 +6,17 @@
   <title>工作人员登录 · 美德少年</title>
   <meta name="theme-color" content="#f6f8f4">
   <link rel="stylesheet" href="portal.css">
+  <style>
+    .staff-stage{grid-template-columns:1fr;min-height:calc(100svh - 70px)}
+    .staff-head h2{font-size:clamp(24px,2.5vw,30px);letter-spacing:-.04em;font-weight:780;margin:0;color:var(--forest)}
+    .staff-head .sub{font-size:14px;color:var(--muted);margin:9px 0 24px}
+  </style>
 </head>
 <body>
   <div class="ambient" aria-hidden="true"><span class="orb a"></span><span class="orb b"></span><span class="orb c"></span></div>
 
-  <main class="stage">
-    <div class="auth-shell staff-shell">
-      <div class="yaya-rig compact" aria-hidden="true">
-        <span class="yaya-shadow"></span>
-        <img class="part body" src="assets/yaya-parts/body.png" alt="">
-        <img class="part arm" src="assets/yaya-parts/arm.png" alt="">
-        <div class="headgroup">
-          <img class="part head" src="assets/yaya-parts/head.png" alt="">
-          <img class="part eyes" src="assets/yaya-parts/eyes.png" alt="">
-          <img class="part leaf" src="assets/yaya-parts/leaf.png" alt="">
-        </div>
-      </div>
-
+  <main class="stage staff-stage">
+    <div class="auth-wrap">
       <section class="auth" aria-label="工作人员登录">
         <div class="staff-head">
           <h2>工作人员登录</h2>

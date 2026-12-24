@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>美德少年 · 登录 / 注册</title>
+  <title>美德少年 · 成长积分系统</title>
   <meta name="theme-color" content="#f6f8f4">
   <link rel="stylesheet" href="portal.css">
 </head>
@@ -11,37 +11,85 @@
   <div class="ambient" aria-hidden="true"><span class="orb a"></span><span class="orb b"></span><span class="orb c"></span></div>
 
   <main class="stage">
-    <div class="auth-shell">
-      <!-- 芽芽分层形象：趴在登录卡上方探头挥手，各部位独立运动 -->
-      <div class="yaya-rig" id="yayaRig" aria-hidden="true">
-        <span class="yaya-shadow"></span>
-        <img class="part body" src="assets/yaya-parts/body.png" alt="">
-        <img class="part arm" src="assets/yaya-parts/arm.png" alt="">
-        <div class="headgroup">
-          <img class="part head" src="assets/yaya-parts/head.png" alt="">
-          <img class="part eyes" src="assets/yaya-parts/eyes.png" alt="">
-          <img class="part leaf" src="assets/yaya-parts/leaf.png" alt="">
+    <!-- 左：品牌信息 + 成长路径（芽芽沿路径行走） + 可点击查看的内容入口 -->
+    <section class="showcase" aria-label="美德少年">
+      <div class="brandhead">
+        <a class="brand" href="/v2/">
+          <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 36 34" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"><path d="M18 29V17"/><path d="M18 21Q2 21 2 5Q18 4 18 21ZM18 21Q18 4 34 5Q34 21 18 21Z" fill="#d9f38d" stroke="#4f7f2b"/><path d="m11 15 7 6 7-6"/></svg></span>
+          <span>美德少年</span>
+        </a>
+        <p class="tagline">每一次参与，<em>都有迹可循</em></p>
+      </div>
+
+      <div class="path-scene" id="pathScene" aria-hidden="true">
+        <svg class="path-svg" id="pathSvg" viewBox="0 0 600 300" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="road" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0" stop-color="#cfe8ad"/><stop offset="1" stop-color="#9fd06a"/>
+            </linearGradient>
+          </defs>
+          <path class="road-base" id="roadBase" d="M 20 248 C 150 248, 170 150, 300 150 S 450 62, 580 62"/>
+          <path class="road-line" id="roadLine" d="M 20 248 C 150 248, 170 150, 300 150 S 450 62, 580 62"/>
+        </svg>
+
+        <div class="mile m1"><span class="dot"></span><b>报名参与</b></div>
+        <div class="mile m2"><span class="dot"></span><b>记录积分</b></div>
+        <div class="mile m3"><span class="dot"></span><b>成长可见</b></div>
+
+        <!-- 芽芽：正面微笑分层，沿路径行走 -->
+        <div class="walker" id="walker">
+          <span class="walk-shadow"></span>
+          <img class="part body" src="assets/yaya-walk/body.png" alt="">
+          <img class="part eyes" src="assets/yaya-walk/eyes.png" alt="">
+          <img class="part leaf" src="assets/yaya-walk/leaf.png" alt="">
         </div>
       </div>
 
+      <nav class="content-links" aria-label="网站内容">
+        <a href="https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com/#/total">总积分榜</a>
+        <a href="https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com/#/activity">活动榜</a>
+        <a href="https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com/#/intro">活动介绍</a>
+        <a href="https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com/#/gallery">往期精彩</a>
+        <a href="https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com/#/signup">报名入口</a>
+      </nav>
+    </section>
+
+    <!-- 右：登录 / 注册入口，点击后才弹出身份选择 -->
+    <div class="auth-wrap">
       <section class="auth" aria-label="登录与注册">
-        <!-- 顶：登录 / 注册 -->
-        <div class="topseg" id="topseg" role="tablist" aria-label="登录或注册">
-          <span class="thumb" aria-hidden="true"></span>
-          <button type="button" role="tab" data-view="login" aria-selected="true">登录</button>
-          <button type="button" role="tab" data-view="register" aria-selected="false">注册</button>
+        <div id="viewEntry" class="entry">
+          <h2>进入成长空间</h2>
+          <p class="sub">登录查看成长记录，或注册开启孩子的成长旅程。</p>
+          <div class="entry-actions">
+            <button type="button" class="btn-primary" id="entryLogin"><span>登录</span></button>
+            <button type="button" class="btn-outline" id="entryRegister"><span>注册</span></button>
+          </div>
+          <button type="button" class="linkbtn entry-archive" id="entryArchive">查看我的成长档案 ›</button>
         </div>
 
-        <!-- 登录视图 -->
-        <div id="viewLogin">
-          <!-- 角色：家长 / 志愿者 -->
-          <div class="seg" id="seg" data-mode="parent" role="tablist" aria-label="用户类型">
-            <span class="thumb" aria-hidden="true"></span>
-            <button type="button" role="tab" data-mode="parent" aria-selected="true">家长</button>
-            <button type="button" role="tab" data-mode="volunteer" aria-selected="false">志愿者</button>
+        <div id="viewChoose" class="view" hidden>
+          <button type="button" class="back" id="chooseBack">‹ 返回</button>
+          <h2 id="chooseTitle">选择身份</h2>
+          <p class="sub" id="chooseSub">请选择你的身份继续</p>
+          <div class="role-cards">
+            <button type="button" class="role-card" data-role="parent">
+              <span class="rc-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21v-7Q2 14 2 4Q12 4 12 14Q12 4 22 4Q22 14 12 14Z"/></svg></span>
+              <span><b>我是家长</b><small>查看孩子的积分与成长记录</small></span>
+              <span class="rc-arrow">›</span>
+            </button>
+            <button type="button" class="role-card" data-role="volunteer">
+              <span class="rc-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.5S3.5 15 3.5 9.2a4.6 4.6 0 0 1 8.5-2.4 4.6 4.6 0 0 1 8.5 2.4c0 5.8-8.5 11.3-8.5 11.3Z"/></svg></span>
+              <span><b>我是志愿者</b><small>记录活动现场的参与与表现</small></span>
+              <span class="rc-arrow">›</span>
+            </button>
           </div>
+        </div>
 
-          <form id="form" novalidate>
+        <div id="viewLogin" class="view" hidden>
+          <button type="button" class="back" id="loginBack">‹ 返回</button>
+          <h2 id="loginTitle">家长登录</h2>
+          <p class="sub" id="loginSub">使用账号密码登录</p>
+          <form id="loginForm" novalidate>
             <div class="field">
               <label for="user">用户名</label>
               <div class="input-wrap"><input id="user" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="100" placeholder="请输入用户名" required></div>
@@ -55,24 +103,16 @@
             </div>
             <button class="btn-primary" id="submit" type="submit"><span>登录</span></button>
           </form>
-
           <div id="msg" class="msg" role="alert" aria-live="polite"></div>
           <div class="auth-foot">
-            <p class="hintline">忘记密码请联系活动工作人员</p>
+            <button type="button" class="linkbtn" id="toRegister">还没有账号？去注册 ›</button>
           </div>
         </div>
 
-        <!-- 注册视图 -->
         <div id="viewRegister" class="view" hidden>
-          <div class="seg" id="regSeg" data-mode="parent" role="tablist" aria-label="注册用户类型">
-            <span class="thumb" aria-hidden="true"></span>
-            <button type="button" role="tab" data-mode="parent" aria-selected="true">我是家长</button>
-            <button type="button" role="tab" data-mode="volunteer" aria-selected="false">我是志愿者</button>
-          </div>
+          <button type="button" class="back" id="regBack">‹ 返回</button>
           <div id="regBox"></div>
-          <div class="auth-foot">
-            <button type="button" class="linkbtn" id="toLogin">已有账号，去登录</button>
-          </div>
+          <div id="regMsg" class="msg" role="alert" aria-live="polite"></div>
         </div>
       </section>
     </div>
