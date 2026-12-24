@@ -86,6 +86,7 @@ a{color:inherit;text-decoration:none}
 .btn-primary:hover::after{transform:translateX(130%)}
 .btn-ghost{border:1.5px solid #cfe0cc;background:#ffffffc9;color:var(--forest)}
 .btn-ghost:hover{transform:translateY(-2px);border-color:var(--green-2);background:#fff}
+.btn-primary svg,.btn-ghost svg,.btn-outline svg{width:18px;height:18px;flex:none}
 .btn-primary .arr,.btn-ghost .arr{transition:transform .2s var(--ease)}
 .btn-primary:hover .arr,.btn-ghost:hover .arr{transform:translateX(4px)}
 .btn-primary:disabled{opacity:.7;cursor:wait;transform:none}
@@ -278,9 +279,11 @@ a{color:inherit;text-decoration:none}
 .spinner{width:18px;height:18px;border:2.5px solid #ffffff55;border-top-color:#fff;border-radius:50%;
   animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
-.auth-foot{margin-top:18px;display:flex;justify-content:center}
+.auth-foot{margin-top:18px;display:flex;justify-content:center;align-items:center;gap:2px}
+.foot-note{font-size:13.5px;color:var(--muted)}
 .linkbtn{border:0;background:none;font-size:13.5px;font-weight:620;color:var(--green);padding:4px 8px}
 .linkbtn:hover{text-decoration:underline;text-underline-offset:4px}
+.linkbtn.under{padding:4px 2px;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1.4px}
 .msg{margin-top:13px;padding:11px 13px;border-radius:12px;font-size:13px;line-height:1.55;
   background:#fdf1ee;color:#9c3b28;border:1px solid #f6dcd4}
 .msg:empty{display:none}

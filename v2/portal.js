@@ -458,8 +458,10 @@
         el("h2", "", "登录或注册"),
         el("p", "sub", "选择身份后继续，权限由账号本身决定"),
         el("div", "entry-actions",
-          (() => { const x = el("button", "btn-primary", "登录"); x.type = "button"; x.id = "mLogin"; return x; })(),
-          (() => { const x = el("button", "btn-outline", "注册"); x.type = "button"; x.id = "mRegister"; return x; })()));
+          (() => { const x = el("button", "btn-primary", "登录"); x.type = "button"; x.id = "mLogin"; return x; })()),
+        el("div", "auth-foot",
+          el("span", "foot-note", "还没有账号？"),
+          el("button", "linkbtn under", "点此注册", { type: "button", id: "mRegister" })));
       $("mLogin").onclick = () => { action = "login"; showModalView("choose"); };
       $("mRegister").onclick = () => { action = "register"; showModalView("choose"); };
     } else if (mode === "choose") {
@@ -512,14 +514,16 @@
       el("h2", "", label),
       el("p", "sub", pendingTarget ? `登录后即可查看「${LABELS[pendingTarget]}」` : "使用账号密码登录"),
       form,
-      el("div", "auth-foot", el("button", "linkbtn", "还没有账号？去注册 ›", { type: "button", onclick: () => { action = "register"; showModalView("choose"); } })));
+      el("div", "auth-foot",
+        el("span", "foot-note", "还没有账号？"),
+        el("button", "linkbtn under", "点此注册", { type: "button", onclick: () => { action = "register"; showModalView("choose"); } })));
     setSubmitLoading(submit, false);
     setTimeout(() => user.focus(), 100);
   }
   function setSubmitLoading(btn, on, text = "登录") {
     btn.disabled = on;
     btn.replaceChildren(on ? el("span", "spinner") : el("span", "", text), on ? null : icon(ICONS.arrow));
-    const svg = btn.querySelector("svg"); if (svg) svg.classList.add("arrow");
+    const svg = btn.querySelector("svg"); if (svg) svg.classList.add("arr");
   }
   async function doLogin(username, password, msg, submit) {
     if (busy) return;

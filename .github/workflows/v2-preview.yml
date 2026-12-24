@@ -103,7 +103,8 @@ jobs:
           grep -q '成长档案' /tmp/v2-home.html
           grep -q 'assets/yaya-walk/body.png' /tmp/v2-portal.js
           grep -q '让每一次参与' /tmp/v2-portal.js
-          if grep -q '欢迎回来\|viewEntry\|entryLogin\|pathScene' /tmp/v2-home.html /tmp/v2-portal.js; then echo "FAIL: stale copy"; exit 1; fi
+          grep -q '点此注册' /tmp/v2-portal.js
+          if grep -q '欢迎回来\|viewEntry\|entryLogin\|pathScene\|还没有账号？去注册' /tmp/v2-home.html /tmp/v2-portal.js; then echo "FAIL: stale copy"; exit 1; fi
           curl --fail --silent --show-error "$site/" -o /tmp/home-after.html
           sha256sum -c /tmp/home-before.sha
           echo "PASS: v2 preview live; production homepage unchanged"
