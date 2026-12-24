@@ -1,0 +1,55 @@
+name: Publish compact Yaya preview on existing formal domain
+on:
+  push:
+    branches: [dot/yaya-chat-20261224]
+    paths: ['.github/workflows/yaya-chat-compact-preview.yml']
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      DOMAIN: https://wuhanmeide.com
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Build preview file without modifying official index
+        run: |
+          set -euo pipefail
+          mkdir -p compact
+          curl -fsS "$DOMAIN/index.html" -o compact/yaya-preview.html
+          cp yaya-chat/yaya-chat.{js,css} compact/
+          python - <<'PY'
+          from pathlib import Path
+          f=Path('compact/yaya-preview.html')
+          s=f.read_text()
+          assert 'yaya-login-v16.js' in s and 'portal.js' in s
+          s=s.replace('</head>','<link rel="stylesheet" href="yaya-chat.css"></head>')
+          s=s.replace('</body>','<script src="yaya-chat.js"></script></body>')
+          f.write_text(s)
+          PY
+          node --check compact/yaya-chat.js
+      - run: |
+          npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+          npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$ENV_ID" --json
+      - name: Publish only three new files, existing files untouched
+        run: |
+          set -euo pipefail
+          for f in yaya-preview.html yaya-chat.css yaya-chat.js; do
+            npx --no-install tcb hosting deploy "compact/$f" "domain-main-v2/$f" -e "$ENV_ID"
+          done
+      - name: Check compact preview and official homepage separately
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 5 "$DOMAIN/yaya-preview.html?rev=$GITHUB_RUN_ID" | grep -q yaya-chat.js
+          curl -fsS "$DOMAIN/yaya-chat.js?rev=$GITHUB_RUN_ID" | grep -q 'yaya-chat-api'
+          curl -fsS "$DOMAIN/meide-rounded-ui.woff" -o /dev/null
+          curl -fsS "$DOMAIN/demo/start.html" -o /dev/null
+          curl -fsS "$DOMAIN/index.html" | grep -q '成长档案'
