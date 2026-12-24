@@ -32,5 +32,29 @@ function photoPrivacy(c,acts){
     s=s[:start]+patched+s[end:]
     assert "允许接收本场照片" not in s
     assert "viewPhoto(p" in s and "function viewPhoto" in s
+    # Growth report: same shared event details + child-specific observation and actual per-event gains.
+    s=s.replace("function radar(reports){","function radar(reports,base=50){")
+    s=s.replace("reports.reduce((a,r)=>a+Number(r.scores?.[k]||0),50)","reports.reduce((a,r)=>a+Number(r.scores?.[k]||0),base)")
+    s=s.replace("const scale=Math.max(100,Math.ceil(Math.max(...scores)/50)*50);","const scale=base?Math.max(100,Math.ceil(Math.max(...scores)/50)*50):Math.max(10,Math.ceil(Math.max(...scores)/5)*5);")
+    s=s.replace("radar(reports).svg,hint('这里记录孩子在活动中的表现变化，不用于排名。'),","radar(reports).svg,")
+    start=s.index('function reportView(r){');end=s.index('function parentActivities(c,d){',start)
+    s=s[:start]+"""const demoEventDetails={
+  '社区小小志愿者':{objective:'培养责任意识、合作能力与服务意识。',content:'小组认领服务任务，整理公益物资，向伙伴介绍分工，并完成活动分享。'},
+  '冬日暖心公益实践':{objective:'练习同理心与表达，学习在合作中主动关照他人。',content:'围绕冬日暖心主题完成小组任务，交流互助体验，邀请伙伴共同参与。'},
+  '社会实践体验课':{objective:'通过真实情境练习主动参与、沟通与独立完成任务。',content:'签到分组、体验社会实践任务，互相协助完成分工后分享收获。'},
+  '公益市集':{objective:'练习社会沟通、责任分工及公益服务。',content:'分组参与公益摊位实践，与伙伴协作完成准备、服务与整理。'}
+};
+function reportView(r){
+  const details=demoEventDetails[r.title]||{};
+  const objective=r.objective||details.objective||'活动目标暂未填写。';
+  const content=r.content||details.content||r.summary||'活动内容暂未填写。';
+  sheet(r.title,hint(r.date),compact(sub('活动目标'),text(objective)),compact(sub('活动内容'),text(content)),
+    h('本次六项成长表现'),radar([r],0).svg,
+    list(ratingDimensions.map(([k,l])=>row(l,'',r.scores?.[k]!=null?'+'+r.scores[k]:'未观察'))),
+    h('孩子的成长故事'),text(r.comment||'本次个人观察暂未填写。'),
+    r.advice?compact(sub('成长建议'),text(r.advice)):null);
+}
+"""+s[end:]
+    assert "本次六项成长表现" in s and "不用于排名" not in s
     p.write_text(s,encoding='utf-8')
     print('Patched',p)
