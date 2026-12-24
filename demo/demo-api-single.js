@@ -8,14 +8,18 @@
  const mkEvent=(title,date,venue,role='lead',group='红组')=>({id:id(),title,date,venue,startTime:'10:00',endTime:'11:30',summary:'内部演示活动：社区社会实践、合作与公益记录。',closed:false,role,group,confirmed:false,points:0,assignments:[{username:PHONE,role,group,confirmed:false,points:0,balance:12}],roster:[],sales:[],entries:[]});
  const init=()=>{let e=mkEvent('社会实践体验课',today(),'内部演示场地');let e2=mkEvent('公益市集',today(),'内部演示场地','stall','');e.roster=[{id:old.memberId,memberId:old.memberId,name:old.name,group:'红组',attended:true,consent:false,photos:[],report:null}];e.entries=[{id:id(),memberId:old.memberId,delta:25,reason:'参与社会实践（演示）',at:now(),reversed:false}];return {registered:false,families:[{id:'seed-family',parentName:'演示家长甲',parentContact:'19900000001',source:'activity',registeredDate:today(),registrationComplete:true,revision:1,interests:[],children:[old],activityCount:1,lastActivityDate:today()}],events:[e,e2],requests:[],links:[],temp:[],volunteerRequests:[],volunteerPoints:12,volunteerLedger:[],tags:{},photos:{},challenge:null}};
  function seed(d){
-  if(d.seedFixtureVersion===2)return d;
+  if(d.seedFixtureVersion===3)return d;
+  if(d.seedFixtureVersion===2){
+    for(const ev of d.events||[])if(/^demo-seeded-history-[01]$/.test(ev.id))for(const child of ev.roster||[])if(child.memberId===old.memberId&&child.report?.scores){for(const [key,value] of Object.entries(child.report.scores))if(typeof value==='number'&&value>5)child.report.scores[key]=5;}
+    d.seedFixtureVersion=3;write(d);return d;
+  }
   const sf=d.families.find(f=>f.id==='seed-family');if(!sf)return d;
   const history=[
     {title:'社区小小志愿者',date:'2026-11-28',venue:'演示社区服务中心',points:15,scores:{participation:5,responsibility:4,cooperation:5,communication:4,empathy:4,reflection:3},comment:'小芽主动加入小组，在整理公益物资时愿意帮助同伴。',advice:'下次可以尝试向大家介绍自己负责的任务。'},
-    {title:'冬日暖心公益实践',date:'2026-12-12',venue:'演示社区活动室',points:20,scores:{participation:6,responsibility:5,cooperation:6,communication:5,empathy:6,reflection:4},comment:'遇到困难时能与伙伴商量，主动邀请落单的小朋友参与。',advice:'回家后可以和家长一起分享今天的一件善意小事。'}
+    {title:'冬日暖心公益实践',date:'2026-12-12',venue:'演示社区活动室',points:20,scores:{participation:5,responsibility:5,cooperation:5,communication:5,empathy:5,reflection:4},comment:'遇到困难时能与伙伴商量，主动邀请落单的小朋友参与。',advice:'回家后可以和家长一起分享今天的一件善意小事。'}
   ];
   for(let i=0;i<history.length;i++){const h=history[i],e=mkEvent(h.title,h.date,h.venue);e.id='demo-seeded-history-'+i;e.closed=true;e.confirmed=true;e.roster=[{id:old.memberId,memberId:old.memberId,name:old.name,group:'红组',attended:true,consent:false,photos:[],report:{scores:h.scores,comment:h.comment,advice:h.advice,published:true}}];e.entries=[{id:'fixture-ledger-'+i,memberId:old.memberId,delta:h.points,reason:'参与活动（演示）',at:h.date+'T02:30:00Z',reversed:false}];if(!d.events.some(x=>x.id===e.id))d.events.push(e)}
-  sf.activityCount=3;sf.lastActivityDate=today();d.seedFixtureVersion=2;write(d);return d
+  sf.activityCount=3;sf.lastActivityDate=today();d.seedFixtureVersion=3;write(d);return d
  }
  function read(){try{return seed(JSON.parse(localStorage.getItem(KEY))||init())}catch{return seed(init())}}
  function write(d){localStorage.setItem(KEY,JSON.stringify(d))}
