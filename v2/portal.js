@@ -3,7 +3,7 @@
    2. 统一登录拦截：点任意受保护功能→当前页弹统一登录/注册窗，不跳旧版
       关闭弹窗停留原页；登录成功直达刚才点击的目标，不要求重新选择
    3. 真实鉴权：CloudBase Auth v3 /auth/v2/signin/username + 服务端 member_context
-      按账号真实权限分发；家长建档复用 member_save_own；短信功能保持原状
+      按账号真实权限分发；家长建档复用 member_save_own；短信未上线时自助注册明确提示暂未开放
    4. 未登录绝不加载任何榜单/儿童数据；儿童资料接口由服务端 401 校验 */
 (function () {
   "use strict";
@@ -94,6 +94,11 @@
       const result = await r.json().catch(() => null);
       if (signin && r.status === 429) throw new Error("请求太频繁，请稍后再试。");
       if (!r.ok || !result || (signin && result.error_code)) {
+        if (signin && path.startsWith("/auth/v1/")) {
+          if (path === "/auth/v1/verification") throw new Error("暂时无法发送验证码，请稍后重试或使用已有账号登录。");
+          if (path.endsWith("/verify")) throw new Error("验证码有误或已过期，请重新输入或获取新验证码。");
+          throw new Error("未能完成手机号验证，请重新获取验证码或联系活动工作人员。");
+        }
         if (signin) throw new Error("登录失败，请检查用户名和密码。");
         if (r.status === 401) { clearSession(); throw new Error("登录已过期，请重新登录。"); }
         const message = String(result?.message || "");
@@ -578,16 +583,25 @@
     if (!modal().open) modal().showModal();
   }
 
-  /* ---------- 家长注册：真实三步建档表单 ---------- */
+  /* ---------- 家长注册：手机号验证码 + 自设密码 → 完善孩子信息 ----------
+     短信开关与后端 cloudbase/member/live/index.html 一致（FAMILY_SMS_ENABLED）。
+     未上线时明确显示「验证码功能暂未开放」，绝不伪造验证、绝不以工作人员分发账号冒充自助注册。 */
+  const SMS_ON = typeof FAMILY_SMS_ENABLED !== "undefined" && FAMILY_SMS_ENABLED === true;
   const grades = ["未入学", "幼儿园小班", "幼儿园中班", "幼儿园大班", "小学1年级", "小学2年级", "小学3年级", "小学4年级", "小学5年级", "小学6年级", "初一", "初二", "初三", "高一", "高二", "高三", "其他"];
   const sources = ["微信公众号/朋友圈", "学校或老师推荐", "社区活动", "商场/线下公益活动", "亲友推荐", "其他"];
   const fields = {};
+  let regToken = "", regChallenge = null, regNextSendAt = 0;
+  const SMS_CLOSED_TIP = "短信验证码功能暂未开放，暂不支持自助注册。已有账号请直接使用原用户名和密码登录。";
+  const SMS_CLOSED_SHORT = "短信验证码功能暂未开放，暂不支持家长自助注册。";
   function mkField(label, type, opts = {}) {
     const input = el("input", { type });
     if (opts.placeholder) input.placeholder = opts.placeholder;
     if (opts.maxLength) input.maxLength = opts.maxLength;
     if (opts.required) input.required = true;
-    return { wrap: el("div", "field", el("label", "", label), el("div", "input-wrap", input)), input };
+    if (opts.autocomplete) input.autocomplete = opts.autocomplete;
+    if (opts.inputMode) input.inputMode = opts.inputMode;
+    if (opts.pattern) input.pattern = opts.pattern;
+    return { wrap: el("div", "field", label ? el("label", "", label) : null, el("div", "input-wrap", input)), input };
   }
   function mkSelect(label, options) {
     const s = el("select", {});
@@ -617,57 +631,107 @@
   }
   function setRegMsg(t) { const n = $("mRegMsg"); if (n) { n.textContent = t || ""; n.className = t ? "msg" : ""; } }
   function renderRegStage() {
-    const box = $("mRegBox"), b = $("modalBody");
-    const steps = el("div", "reg-steps", [0, 1, 2].map(i => el("span", i <= regStep ? "on" : "")));
+    const box = $("mRegBox");
+    const steps = el("div", "reg-steps", [0, 1].map(i => el("span", i <= regStep ? "on" : "")));
     const stage = el("div", "reg-stage"), nav = el("div", "reg-nav");
     if (regStep === 0) {
-      stage.append(el("h3", "", "家长信息"),
-        fields.parentName.wrap, fields.parentContact.wrap, fields.source.wrap);
-      const next = el("button", "btn-primary", "下一步 · 孩子资料"); next.type = "button";
-      next.onclick = () => {
-        if (!fields.parentName.input.value.trim()) return setRegMsg("请填写家长真实姓名。");
-        if (fields.parentContact.input.value.trim().replace(/\D/g, "").length < 7) return setRegMsg("请填写有效的联系电话。");
-        setRegMsg(""); regStep = 1; renderRegStage();
-      };
+      if (!SMS_ON) stage.append(el("div", "sms-notice", SMS_CLOSED_SHORT));
+      const send = el("button", "sms-send", { type: "button", id: "mSendSms" });
+      send.textContent = "获取验证码";
+      const otpWrap = el("div", "field", el("label", "", "短信验证码"), el("div", "sms-line", fields.otp.input, send));
+      const pwToggle = el("button", "pw-toggle", { type: "button", "aria-label": "显示密码" });
+      pwToggle.replaceChildren(icon(ICONS.eye));
+      pwToggle.onclick = () => { const show = fields.pass.input.type === "password"; fields.pass.input.type = show ? "text" : "password"; pwToggle.replaceChildren(icon(show ? ICONS.eyeOff : ICONS.eye)); };
+      const passWrap = el("div", "field", el("label", "", "设置密码"), el("div", "input-wrap", fields.pass.input, pwToggle));
+      stage.append(el("h3", "", "手机号注册"), fields.phone.wrap, otpWrap, passWrap);
+      const next = el("button", "btn-primary", "下一步 · 完善孩子信息"); next.type = "button";
+      next.onclick = verifyAndContinue;
       nav.append(next);
-    } else if (regStep === 1) {
-      stage.append(el("h3", "", "孩子资料"),
-        fields.childName.wrap, el("div", "two", fields.childBirth.wrap, fields.childGrade.wrap), fields.childSchool.wrap);
-      const prev = el("button", "btn-outline", "上一步"), next = el("button", "btn-primary", "下一步 · 完成注册");
-      prev.type = "button"; next.type = "button";
-      prev.onclick = () => { setRegMsg(""); regStep = 0; renderRegStage(); };
-      next.onclick = () => {
-        if (!fields.childName.input.value.trim()) return setRegMsg("请填写孩子姓名。");
-        if (!fields.childBirth.input.value) return setRegMsg("请填写孩子出生日期。");
-        if (!fields.childSchool.input.value.trim()) return setRegMsg("请填写就读学校，未上学可填「未入学」。");
-        setRegMsg(""); regStep = 2; renderRegStage();
-      };
-      nav.append(prev, next);
-    } else {
-      stage.append(el("h3", "", "确认并开通"),
-        el("p", "hint", "请使用工作人员发放的家庭账号完成建档。"),
-        fields.regUser.wrap, fields.regPass.wrap);
-      const prev = el("button", "btn-outline", "上一步"), next = el("button", "btn-primary", "完成注册");
-      prev.type = "button"; next.type = "button";
-      prev.onclick = () => { setRegMsg(""); regStep = 1; renderRegStage(); };
-      next.onclick = submitRegistration;
-      nav.append(prev, next);
+      const foot = el("div", "auth-foot",
+        el("span", "foot-note", "已有账号？"),
+        el("button", "linkbtn under", "点此登录", { type: "button", onclick: () => { action = "login"; showModalView("choose"); } }));
+      box.replaceChildren(steps, stage, nav, foot);
+      $("mSendSms").onclick = sendSmsCode;
+      return;
     }
+    stage.append(el("h3", "", "完善孩子信息"),
+      fields.parentName.wrap, fields.source.wrap,
+      fields.childName.wrap, el("div", "two", fields.childBirth.wrap, fields.childGrade.wrap), fields.childSchool.wrap);
+    const prev = el("button", "btn-outline", "上一步"), next = el("button", "btn-primary", "完成注册");
+    prev.type = "button"; next.type = "button";
+    prev.onclick = () => { setRegMsg(""); regStep = 0; renderRegStage(); };
+    next.onclick = submitChildProfile;
+    nav.append(prev, next);
     box.replaceChildren(steps, stage, nav);
   }
-  async function submitRegistration() {
+  async function sendSmsCode() {
     if (busy) return;
-    const username = fields.regUser.input.value.trim(), password = fields.regPass.input.value;
-    if (!username || !password) return setRegMsg("请填写工作人员发放的用户名和密码。");
+    if (!SMS_ON) return setRegMsg(SMS_CLOSED_TIP);
+    const phone = fields.phone.input.value.trim();
+    if (!/^1[3-9]\d{9}$/.test(phone)) return setRegMsg("请输入 11 位中国大陆手机号。");
+    if (Date.now() < regNextSendAt) return setRegMsg("请稍后再获取验证码。");
+    setRegMsg(""); busy = true;
+    const btn = $("mSendSms"), label = btn.textContent; btn.disabled = true; btn.textContent = "发送中…";
+    try {
+      const number = "+86 " + phone;
+      const info = await request("/auth/v1/verification", { phone_number: number }, true);
+      if (!info.verification_id) throw new Error("暂时无法发送验证码，请稍后再试。");
+      regChallenge = { id: info.verification_id, existing: info.is_user === true, number };
+      regNextSendAt = Date.now() + 60000;
+      fields.phone.input.value = phone; fields.phone.input.readOnly = true; fields.otp.input.value = "";
+      setRegMsg("验证码已发送，请查收短信。");
+      btn.textContent = "重新发送";
+      const tick = () => {
+        if (!btn.isConnected) return;
+        const left = Math.ceil((regNextSendAt - Date.now()) / 1000);
+        btn.disabled = left > 0 || busy;
+        btn.textContent = left > 0 ? left + " 秒后重发" : "重新发送";
+        if (left > 0) setTimeout(tick, 1000);
+      };
+      tick(); fields.otp.input.focus();
+    } catch (e) {
+      setRegMsg(e.message || "暂时无法发送验证码，请稍后重试或使用已有账号登录。");
+      btn.textContent = label; btn.disabled = false;
+    } finally { busy = false; }
+  }
+  async function verifyAndContinue() {
+    if (busy) return;
+    if (!SMS_ON) return setRegMsg(SMS_CLOSED_TIP);
+    const phone = fields.phone.input.value.trim(), code = fields.otp.input.value.trim(), pass = fields.pass.input.value;
+    if (!/^1[3-9]\d{9}$/.test(phone)) return setRegMsg("请输入 11 位中国大陆手机号。");
+    if (!regChallenge || regChallenge.number !== "+86 " + phone) return setRegMsg("请先获取短信验证码。");
+    if (!/^\d{6}$/.test(code)) return setRegMsg("请输入 6 位短信验证码。");
+    if (pass.length < 6) return setRegMsg("请自行设置至少 6 位的登录密码。");
+    setRegMsg(""); busy = true;
+    const btn = $("mRegBox").querySelector(".reg-nav .btn-primary");
+    const label = btn.textContent; btn.disabled = true; btn.textContent = "验证中…";
+    try {
+      const { id, number, existing } = regChallenge;
+      const v = await request("/auth/v1/verification/verify", { verification_id: id, verification_code: code }, true);
+      if (!v.verification_token) throw new Error("验证码无效，请重新获取。");
+      const auth = existing
+        ? await request("/auth/v1/signin", { username: number, verification_token: v.verification_token }, true)
+        : await request("/auth/v1/signup", { phone_number: number, verification_token: v.verification_token, verification_code: code, password: pass }, true);
+      const token = auth.access_token || auth.data?.session?.access_token;
+      if (!token) throw new Error("未能完成手机号验证，请重新获取验证码。");
+      regToken = token;
+      regStep = 1; setRegMsg(""); renderRegStage();
+    } catch (e) {
+      setRegMsg(e.message || "未能完成手机号验证，请重新获取验证码。");
+      btn.disabled = false; btn.textContent = label;
+    } finally { busy = false; }
+  }
+  async function submitChildProfile() {
+    if (busy) return;
+    if (!SMS_ON || !regToken) return setRegMsg(SMS_CLOSED_TIP);
+    if (!fields.parentName.input.value.trim()) return setRegMsg("请填写家长真实姓名。");
+    if (!fields.childName.input.value.trim()) return setRegMsg("请填写孩子姓名。");
+    if (!fields.childBirth.input.value) return setRegMsg("请填写孩子出生日期。");
+    if (!fields.childSchool.input.value.trim()) return setRegMsg("请填写就读学校，未上学可填「未入学」。");
     setRegMsg(""); busy = true;
     const btn = $("mRegBox").querySelector(".reg-nav .btn-primary");
     const label = btn.textContent; btn.disabled = true; btn.textContent = "提交中…";
     try {
-      const j = await request("/auth/v2/signin/username", { username, password }, true);
-      const token = j.access_token || j.data?.session?.access_token;
-      if (!token) throw new Error("账号验证失败，请检查用户名和密码。");
-      const ctx = await rpc("member_context", {}, token);
-      if (ctx.parent !== true) throw new Error("此账号未开通家庭权限，请联系工作人员核实。");
       const birthday = fields.childBirth.input.value;
       const d = new Date(birthday + "T00:00:00Z");
       let ageNum = 0;
@@ -679,13 +743,13 @@
       const band = ageNum <= 3 ? "0-3" : ageNum <= 6 ? "4-6" : ageNum <= 9 ? "7-9" : ageNum <= 12 ? "10-12" : ageNum <= 15 ? "13-15" : ageNum <= 18 ? "16-18" : "18+";
       await rpc("member_save_own", {
         p_parent_name: fields.parentName.input.value.trim(),
-        p_parent_contact: fields.parentContact.input.value.trim(),
+        p_parent_contact: fields.phone.input.value.trim(),
         p_source: fields.source.input.value,
         p_children: [{ name: fields.childName.input.value.trim(), birthday, age: ageNum, ageBand: band,
           school: fields.childSchool.input.value.trim(), grade: fields.childGrade.input.value }],
         p_revision: 0
-      }, token);
-      sessionStorage.setItem(MEMBER_KEY.family, token);
+      }, regToken);
+      sessionStorage.setItem(MEMBER_KEY.family, regToken);
       location.assign(`${PORTAL_BASE}/member/`);
     } catch (e) {
       setRegMsg(e.message || "注册未能完成，请稍后重试。");
@@ -702,8 +766,12 @@
         el("div", "auth-foot", el("button", "linkbtn", "已有志愿者账号，去登录 ›", { type: "button", onclick: () => { action = "login"; showModalView("choose"); } })));
       return;
     }
+    fields.phone = mkField("手机号", "tel", { placeholder: "请输入 11 位手机号", maxLength: 11, autocomplete: "tel-national", inputMode: "numeric", required: true });
+    fields.otp = mkField("", "text", { placeholder: "6 位验证码", maxLength: 6, autocomplete: "one-time-code", inputMode: "numeric" });
+    fields.otp.input.id = "mOtp";
+    fields.pass = mkField("", "password", { placeholder: "请自行设置登录密码", autocomplete: "new-password", required: true });
+    fields.pass.input.id = "mRegPass";
     fields.parentName = mkField("家长真实姓名", "text", { placeholder: "请输入监护人姓名", maxLength: 40, required: true });
-    fields.parentContact = mkField("联系电话", "tel", { placeholder: "请输入手机号", maxLength: 25, required: true });
     fields.source = mkSelect("您从哪里了解到我们？", sources);
     fields.childName = mkField("孩子姓名", "text", { placeholder: "请输入孩子姓名", maxLength: 40, required: true });
     fields.childBirth = mkField("出生日期", "date", { required: true });
@@ -713,10 +781,8 @@
       if (grade) fields.childGrade.input.value = grade;
     });
     fields.childSchool = mkField("就读学校", "text", { placeholder: "尚未上学请填「未入学」", maxLength: 100, required: true });
-    fields.regUser = mkField("家庭用户名", "text", { placeholder: "工作人员发放的用户名", maxLength: 100, required: true });
-    fields.regPass = mkField("密码", "password", { placeholder: "工作人员发放的密码", required: true });
     fields.childSchool.input.value = "未入学";
-    regStep = 0;
+    regStep = 0; regToken = ""; regChallenge = null; regNextSendAt = 0;
     const box = el("div", { id: "mRegBox" });
     const msg = el("div", "msg", { id: "mRegMsg", role: "alert", "aria-live": "polite" });
     b.replaceChildren(

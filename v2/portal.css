@@ -299,6 +299,15 @@ a{color:inherit;text-decoration:none}
 .reg-nav .btn-primary{flex:1}
 .reg-note{margin-top:14px;padding:11px 13px;border-radius:12px;background:#f4f8f1;border:1px solid #e5efe1;
   font-size:12px;color:var(--ink-soft);line-height:1.6}
+.sms-notice{margin:0 0 15px;padding:11px 13px;border-radius:12px;background:#fff7ea;border:1px solid #f2dfb8;
+  font-size:12.5px;color:#7a5417;line-height:1.6}
+.sms-line{display:flex;gap:8px;align-items:center}
+.sms-line input{flex:1;min-width:0}
+.sms-send{flex:none;white-space:nowrap;min-height:48px;padding:0 14px;border:1.5px solid #c7ddc4;border-radius:14px;
+  background:#f6fbf3;color:var(--forest);font-size:13px;font-weight:620;transition:border-color .2s,background .2s}
+.sms-send:hover:not(:disabled){border-color:var(--green);background:#eef7e8}
+.sms-send:disabled{opacity:.62;cursor:default}
+.modal-body .auth-foot{margin-top:12px;justify-content:center}
 
 /* 工作人员页 */
 .staff-stage{max-width:468px;margin:36px auto;padding:0 18px}

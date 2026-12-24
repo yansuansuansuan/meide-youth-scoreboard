@@ -97,6 +97,7 @@ jobs:
           echo "OK /v2/demo.html removed (404)"
           curl --fail --silent --show-error --retry 5 --retry-delay 3 "$site/v2/" -o /tmp/v2-home.html
           curl --fail --silent --show-error --retry 5 --retry-delay 3 "$site/v2/portal.js" -o /tmp/v2-portal.js
+          curl --fail --silent --show-error --retry 5 --retry-delay 3 "$site/v2/config.js" -o /tmp/v2-config.js
           grep -q '工作人员登录' /tmp/v2-home.html
           grep -q 'authModal' /tmp/v2-home.html
           grep -q '总积分榜' /tmp/v2-home.html
@@ -104,7 +105,12 @@ jobs:
           grep -q 'assets/yaya-walk/body.png' /tmp/v2-portal.js
           grep -q '让每一次参与' /tmp/v2-portal.js
           grep -q '点此注册' /tmp/v2-portal.js
+          grep -q 'const FAMILY_SMS_ENABLED = false;' /tmp/v2-config.js
+          grep -q '短信验证码功能暂未开放' /tmp/v2-portal.js
+          grep -q '手机号注册' /tmp/v2-portal.js
+          grep -q '完善孩子信息' /tmp/v2-portal.js
           if grep -q '欢迎回来\|viewEntry\|entryLogin\|pathScene\|还没有账号？去注册\|权限由账号本身决定\|请选择你的身份\|以下入口由账号的真实权限开放' /tmp/v2-portal.js; then echo "FAIL: stale copy"; exit 1; fi
+          if grep -q '工作人员发放的用户名\|工作人员发放的密码\|请使用工作人员发放的家庭账号完成建档\|请填写工作人员发放的用户名和密码\|确认并开通' /tmp/v2-portal.js; then echo "FAIL: stale staff-account registration"; exit 1; fi
           curl --fail --silent --show-error "$site/" -o /tmp/home-after.html
           sha256sum -c /tmp/home-before.sha
           echo "PASS: v2 preview live; production homepage unchanged"
