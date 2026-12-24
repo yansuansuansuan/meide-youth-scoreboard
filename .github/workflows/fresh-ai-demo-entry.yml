@@ -1,0 +1,37 @@
+name: Isolated fresh demo AI entry
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/fresh-ai-demo-entry.yml']
+permissions:
+  contents: read
+concurrency:
+  group: isolated-fresh-ai-demo-entry
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "20"
+      - run: node --check demo/yaya-chat-demo-v2.js && grep -F 'yaya-chat-demo-v2.js' demo/ai-start.html
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Deploy only new fresh entrance
+        run: npx --no-install tcb hosting deploy demo/ai-start.html demo/ai-start.html -e "$TCB_ENV_ID"
+      - name: Verify new landing and existing true AI script
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 3 --max-time 12 "https://wuhanmeide.com/demo/ai-start.html?verify=${GITHUB_RUN_ID}" -o /tmp/ai-start.html
+          curl -fsS --retry 3 --max-time 12 "https://wuhanmeide.com/demo/yaya-chat-demo-v2.js?verify=${GITHUB_RUN_ID}" -o /tmp/ai-demo.js
+          cmp demo/ai-start.html /tmp/ai-start.html
+          cmp demo/yaya-chat-demo-v2.js /tmp/ai-demo.js
+          echo 'Fresh demo entry and actual AI v2 script verified by exact bytes'
