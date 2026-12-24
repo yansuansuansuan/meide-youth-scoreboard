@@ -62,5 +62,11 @@ function reportView(r){
     i=s.index('function photos(e,c){');j=s.index('function childPick(e,optional=false){',i)
     photo=s[i:j].replace("!e.closed?form(async()=>{","!e.closed&&c.consent&&!c.captureRevoked?form(async()=>{").replace("submit('上传审核')):null","submit('上传审核')):hint('未获有效现场拍摄授权，或活动已结束。不能上传照片。')")
     s=s[:i]+photo+s[j:]
+    # Demo registration accepts arbitrary fictional aliases, never real SMS.
+    s=s.replace("pattern:'1[3-9][0-9]{9}'","pattern:'[0-9]{11}'")
+    s=s.replace("/^1[3-9][0-9]{9}$/","/^[0-9]{11}$/")
+    s=s.replace("请输入11位中国大陆手机号。","请输入任意11位演示数字。")
+    s=s.replace("11 位中国大陆手机号","任意11位演示数字")
+    s=s.replace("验证码已发送，请查收短信。","001122 为演示验证码，不发送真实短信，不进入正式数据库。")
     p.write_text(s,encoding='utf-8')
     print('Patched',p)
