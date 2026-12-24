@@ -5,7 +5,7 @@
  const id=()=>crypto.randomUUID(), memberCode=()=> 'MD-'+id().replaceAll('-','').toUpperCase();
  const old={memberId:'demo-child-a',memberCode:'MD-00000000000000000000000000000001',name:'演示小芽',birthday:'2017-09-01',age:9,ageBand:'7-9',school:'演示小学',grade:'小学三年级'};
  const role={parent:'demo-parent',volunteer:'demo-volunteer',staff:'demo-admin'};
- const mkEvent=(title,date,venue,role='lead',group='红组')=>({id:id(),title,date,venue,startTime:'10:00',endTime:'11:30',summary:'内部演示活动：社区社会实践、合作与公益记录。',closed:false,role,group,confirmed:false,points:0,assignments:[{username:role==='stall'?'demo-volunteer':'demo-volunteer',role,group,confirmed:false,points:0,balance:12}],roster:[],sales:[],entries:[]});
+ const mkEvent=(title,date,venue,role='lead',group='红组')=>({id:id(),title,date,venue,startTime:'10:00',endTime:'11:30',summary:'内部演示活动：社区社会实践、合作与公益记录。',closed:false,role,group,confirmed:false,points:0,assignments:[{username:PHONE,role,group,confirmed:false,points:0,balance:12}],roster:[],sales:[],entries:[]});
  const init=()=>{let e=mkEvent('社会实践体验课',today(),'内部演示场地');let e2=mkEvent('公益市集',today(),'内部演示场地','stall','');e.roster=[{id:old.memberId,memberId:old.memberId,name:old.name,group:'红组',attended:true,consent:false,photos:[],report:null}];e.entries=[{id:id(),memberId:old.memberId,delta:25,reason:'参与社会实践（演示）',at:now(),reversed:false}];return {registered:false,families:[{id:'seed-family',parentName:'演示家长甲',parentContact:'19900000001',source:'activity',registeredDate:today(),registrationComplete:true,revision:1,interests:[],children:[old],activityCount:1,lastActivityDate:today()}],events:[e,e2],requests:[],links:[],temp:[],volunteerRequests:[],volunteerPoints:12,volunteerLedger:[],tags:{},photos:{},challenge:null}};
  function read(){try{return JSON.parse(localStorage.getItem(KEY))||init()}catch{return init()}}
  function write(d){localStorage.setItem(KEY,JSON.stringify(d))}
@@ -29,8 +29,11 @@
    if(path==='/auth/v1/signup'||path==='/auth/v1/signin'){if(p.verification_token!=='demo-proof'||(p.phone_number||p.username)!=='+86 '+PHONE)fail('演示验证未完成');if(p.password&&p.password!==PASS)fail('演示密码请输入 '+PASS);d.registered=true;write(d);return {access_token:role.parent}}
    if(path==='/auth/v2/signin/username'){
     if(p.password!==PASS)fail('请使用提供的演示密码 '+PASS);
-    const t=({ 'demo-admin':role.staff,'demo-vol':role.volunteer,[PHONE]:role.parent,['+86 '+PHONE]:role.parent})[p.username];
-    if(!t||(t===role.parent&&!d.registered))fail('这是演示环境，请先按指定手机号注册，或使用演示工作人员账号。');return {access_token:t};
+    if(![PHONE,'+86 '+PHONE].includes(p.username))fail('请使用统一演示账号 '+PHONE);
+    const route=location.pathname;
+    const which=p.demoRole || (route.includes('/member-admin')||route.includes('/staff.html')?'staff':route.includes('/volunteer')?'volunteer':'family');
+    const t=which==='staff'?role.staff:which==='volunteer'?role.volunteer:role.parent;
+    if(t===role.parent&&!d.registered)fail('请先使用统一演示手机号注册家庭档案。');return {access_token:t};
    }fail('演示不支持此认证操作。')
   }
   if(!Object.values(role).includes(token))fail('请先使用演示账号登录。');
@@ -71,7 +74,7 @@
   else if(a==='redeem'){parent();let child=all.find(x=>x.memberId===q.memberId);let balance=children(d,token).find(x=>x.memberId===q.memberId)?.balance||0;if(balance<20)fail('演示积分不足');d.requests.push({id:id(),memberId:q.memberId,name:child?.name,item:'首次一对一咨询（演示）',status:'pending',cost:20,at:now()})}
   else if(a==='resolve'||a==='vol_resolve'){if(a==='vol_resolve'||q.status==='completed')admin();let r=(a==='resolve'?d.requests:d.volunteerRequests).find(x=>x.id===q.requestId);if(r)r.status=q.status}
   else if(a==='vol_adjust'){admin();d.volunteerPoints+=q.delta;d.volunteerLedger.push({delta:q.delta,reason:q.reason,at:now()})}
-  else if(a==='vol_redeem'){staff();if(d.volunteerPoints<q.cost)fail('演示积分不足');d.volunteerPoints-=q.cost;d.volunteerRequests.push({id:id(),username:'demo-vol',item:q.item,cost:q.cost,status:'pending',at:now()})}
+  else if(a==='vol_redeem'){staff();if(d.volunteerPoints<q.cost)fail('演示积分不足');d.volunteerPoints-=q.cost;d.volunteerRequests.push({id:id(),username:PHONE,item:q.item,cost:q.cost,status:'pending',at:now()})}
   else if(a==='close_event'){admin();e.closed=true}
   else if(a==='sale'){staff();e.sales.push({id:id(),memberId:q.memberId,item:q.item,qty:q.qty,cents:q.cents,pay:q.pay,status:'confirmed',at:now()})}
   else if(a==='refund'){admin();let r=e.sales.find(x=>x.id===q.saleId);if(r)r.status='refunded'}

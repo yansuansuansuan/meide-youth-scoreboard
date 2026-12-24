@@ -79,7 +79,7 @@
   }
 
   /* ---------- 真实请求 ---------- */
-  async function request(path, params, signin = false, token = "") { return window.MeideDemo.request(path, params, signin, token); }
+  async function request(path, params, signin = false, token = "") { if(path==="/auth/v2/signin/username") params={...params,demoRole:chosenRole==="volunteer"?"volunteer":"family"}; return window.MeideDemo.request(path, params, signin, token); }
   const rpc = (name, p = {}, token) => request("/v1/rdb/rest/rpc/" + name, p, false, token || session?.token || "");
 
   /* ---------- 会话 ---------- */

@@ -1,11 +1,8 @@
-name: Dec25 isolated domain demonstration
+name: Dec25 isolated demo incremental update
 on:
   push:
     branches: [dot/dec25-domain-demo]
-    paths:
-      - 'demo/**'
-      - '.github/workflows/dec25-domain-demo.yml'
-  workflow_dispatch:
+    paths: ["demo/demo-api.js", "demo/portal.js", ".github/workflows/dec25-domain-demo.yml"]
 permissions:
   contents: read
 concurrency:
@@ -14,7 +11,7 @@ concurrency:
 jobs:
   demo:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     env:
       TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
       TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
@@ -25,43 +22,21 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "20"
-      - name: Validate isolated demo
+      - run: node --check demo/demo-api.js && node --check demo/portal.js
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Deploy only the two changed demo JavaScript files
         run: |
           set -euo pipefail
-          for f in demo/config.js demo/demo-api.js demo/portal.js demo/staff.js demo/yaya-login-v16.js; do node --check "$f"; done
-          test -f demo/member/index.html
-          test -f demo/volunteer/index.html
-          test -f demo/member-admin/index.html
-          if grep -q 'api.tcloudbasegateway.com' demo/config.js demo/demo-api.js demo/portal.js demo/staff.js; then exit 1; fi
-          grep -q '内部演示' demo/index.html
-      - name: Install pinned CloudBase CLI
-        run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
-      - name: Authenticate with existing environment key
+          npx --no-install tcb hosting deploy demo/demo-api.js demo/demo-api.js -e "$TCB_ENV_ID"
+          npx --no-install tcb hosting deploy demo/portal.js demo/portal.js -e "$TCB_ENV_ID"
+      - name: Verify single demo account on official domain
         run: |
           set -euo pipefail
-          test -n "$TCB_API_KEY"
-          npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
-      - name: Reuse exact original public fonts
-        run: |
-          set -euo pipefail
-          curl --fail --silent --show-error --retry 5 "https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com/v2/meide-rounded-ui.woff" -o "demo/meide-rounded-ui.woff"
-          echo "a4d68403967a3156ec808b7a8cb1da1df0b67e5be64b0d99d08bda9f91cfb719  demo/meide-rounded-ui.woff" | sha256sum -c -
-          curl --fail --silent --show-error --retry 5 "https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com/v2/meide-little-sprout.woff" -o "demo/meide-little-sprout.woff"
-          echo "ce38d7aae4d6438a0e3b1a0e2f67fe0252ee4206ada2f94238c3a479c3be2549  demo/meide-little-sprout.woff" | sha256sum -c -
-      - name: Deploy only isolated demo directory
-        run: npx --no-install tcb hosting deploy demo demo -e "$TCB_ENV_ID"
-      - name: Bind only /demo to its own static directory
-        run: |
-          set -euo pipefail
-          npx --no-install tcb gateway route add -e "$TCB_ENV_ID" -d wuhanmeide.com --path /demo --target hosting:staticstore --static-path /demo || {
-            npx --no-install tcb gateway route list -e "$TCB_ENV_ID" -d wuhanmeide.com --path /demo --json
-            curl --fail --silent --show-error --retry 3 https://wuhanmeide.com/demo/ | grep -q '内部演示'
-          }
-      - name: Verify actual domain demo and independent project page
-        run: |
-          set -euo pipefail
-          for path in demo/ demo/demo-api.js demo/member/ demo/volunteer/ demo/member-admin/ demo/staff.html stars/; do
-            curl --fail --silent --show-error --retry 5 --retry-delay 5 "https://wuhanmeide.com/$path" -o /dev/null
-            echo "OK: /$path"
+          for i in $(seq 1 15); do
+            curl --fail --silent "https://wuhanmeide.com/demo/demo-api.js?check=${GITHUB_RUN_ID}-$i" -o /tmp/demo-api.js || true
+            curl --fail --silent "https://wuhanmeide.com/demo/portal.js?check=${GITHUB_RUN_ID}-$i" -o /tmp/portal.js || true
+            if cmp --silent demo/demo-api.js /tmp/demo-api.js && cmp --silent demo/portal.js /tmp/portal.js; then echo 'Verified exact updated files'; exit 0; fi
+            sleep 5
           done
-          curl --fail --silent --show-error https://wuhanmeide.com/demo/ | grep -q '内部演示'
+          exit 1
