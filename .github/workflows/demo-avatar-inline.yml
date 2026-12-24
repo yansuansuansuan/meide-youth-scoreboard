@@ -1,0 +1,46 @@
+name: Compact original demo avatars fallback
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/demo-avatar-inline.yml']
+permissions:
+  contents: read
+concurrency:
+  group: demo-avatar-inline
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "20"
+      - run: node --check demo/demo-api-single-v3.js && node --check demo/portal-single-v3.js && python3 demo/remove-receive-toggle.py
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Publish demo roles only
+        run: |
+          set -euo pipefail
+          for p in demo/member/start.html demo/member-admin/start.html demo/volunteer/start.html; do
+            npx --no-install tcb hosting deploy "$p" "$p" -e "$TCB_ENV_ID"
+          done
+      - name: Purge only exact affected demo URLs
+        run: |
+          npx --no-install tcb gateway cache purge https://wuhanmeide.com/demo/ai-start.html https://wuhanmeide.com/demo/start.html https://wuhanmeide.com/demo/member/start.html https://wuhanmeide.com/demo/member-admin/start.html https://wuhanmeide.com/demo/volunteer/start.html https://wuhanmeide.com/demo/staff-single.html https://wuhanmeide.com/demo/signup-single.html -d wuhanmeide.com -e "$TCB_ENV_ID" -t url -y
+      - name: Verify actual files and role HTML
+        run: |
+          set -euo pipefail
+          BASE=https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com
+          for p in demo/member/start.html demo/member-admin/start.html demo/volunteer/start.html; do
+            curl -fsS --retry 3 --max-time 15 "$BASE/$p?verify=${GITHUB_RUN_ID}" -o /tmp/avatar-check
+            cmp "$p" /tmp/avatar-check
+          done
+          curl -fsS --max-time 15 "https://wuhanmeide.com/demo/member/start.html?verify=${GITHUB_RUN_ID}" | grep -F 'demoProfileAvatar(c.memberId'
+          echo 'Original artwork and demo role HTML verified.'
