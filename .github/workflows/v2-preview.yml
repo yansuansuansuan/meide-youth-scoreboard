@@ -78,7 +78,7 @@ jobs:
       - name: Remove retired demo/intro page from hosting
         run: |
           set -euo pipefail
-          npx --no-install tcb hosting delete v2/demo.html -e "$TCB_ENV_ID" --force || true
+          printf 'y\n' | npx --no-install tcb hosting delete v2/demo.html -e "$TCB_ENV_ID" || true
 
       - name: Verify isolated preview and untouched production
         run: |
