@@ -69,5 +69,22 @@ function reportView(r){
     s=s.replace("11 位中国大陆手机号","任意11位演示数字")
     s=s.replace("验证码已发送，请查收短信。","001122 为演示验证码，不发送真实短信，不进入正式数据库。")
     s=s.replace('demo-api-single.js','demo-api-single-v3.js')
+
+    # Existing illustrated child avatars from the original project; demo only.
+    assert s.count("box('family-name',h(c.name),hint(")==1
+    s=s.replace("box('family-name',h(c.name),hint(","box('family-name',demoProfileAvatar(c.memberId==='demo-child-a'?'avatar_girl1.png':'default-avatar.svg','插画头像'),h(c.name),hint(")
+    s=s.replace("function editor(newFamily){","""function demoProfileAvatar(file,label){
+  const img=node('img','demo-profile-avatar');img.src='/demo/'+file;img.alt=label;img.width=68;img.height=68;return img;
+}
+function editor(newFamily){""")
+    s=s.replace("const guardian=box('stack',box('two',field('家长真实姓名'","const guardian=box('stack',family.id==='seed-family'?box('demo-parent-avatar',demoProfileAvatar('default-avatar.svg','演示家长插画头像'),hint('演示家长')):null,box('two',field('家长真实姓名'")
+    s=s.replace("hint('暂无已审核的活动照片。')","box('demo-empty-album',demoProfileAvatar('no_photo.png','暂无活动照片'),hint('暂无已审核的活动照片。'))")
+    s=s.replace("</head>","""<style>
+.demo-profile-avatar{display:block;flex:0 0 auto;width:68px;height:68px;border-radius:50%;object-fit:contain;background:#fff8e5;border:2px solid #fff}
+.demo-parent-avatar,.demo-empty-album{display:flex;gap:12px;align-items:center}
+.demo-empty-album .demo-profile-avatar{width:64px;height:74px;border-radius:10px;background:#f1f6e9}
+@media(max-width:600px){.family .family-name{column-gap:10px;flex-wrap:wrap}.demo-profile-avatar{width:54px;height:54px}.family .family-name p{padding-left:10px}}
+</style></head>""")
+    assert "demoProfileAvatar(c.memberId" in s
     p.write_text(s,encoding='utf-8')
     print('Patched',p)
