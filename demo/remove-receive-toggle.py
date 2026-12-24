@@ -31,6 +31,6 @@ function photoPrivacy(c,acts){
 """
     s=s[:start]+patched+s[end:]
     assert "允许接收本场照片" not in s
-    assert "viewPhoto(p" in s and "photo_status" in s
+    assert "viewPhoto(p" in s and "function viewPhoto" in s
     p.write_text(s,encoding='utf-8')
     print('Patched',p)
