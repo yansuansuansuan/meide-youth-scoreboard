@@ -15,7 +15,7 @@ for p in [Path('demo/member/start.html'), Path('demo/member-admin/start.html'), 
   sheet('活动与照片',button('拍摄隐私管理',()=>photoPrivacy(c,acts),'link'),list(acts.map(a=>{
     const photos=(a.photos||[]).filter(p=>['approved','normal','select'].includes(p.status));
     return box('stack tray',box('panel-toolbar',compact(sub(a.title),hint([a.date,[a.startTime,a.endTime].filter(Boolean).join('–'),a.venue].filter(Boolean).join(' · ')))),
-      photos.length?box('two',photos.map((p,i)=>button('查看照片 '+(i+1),()=>viewPhoto(p,()=>parentActivities(c,d))))):
+      photos.length?box('two',photos.map((p,i)=>button(p.label||('查看照片 '+(i+1)),()=>viewPhoto(p,()=>parentActivities(c,d))))):
         hint('暂无已审核的活动照片。'));
   })));
 }
