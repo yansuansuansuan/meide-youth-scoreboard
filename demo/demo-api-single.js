@@ -28,7 +28,7 @@
    const events=d.events.filter(e=>e.roster.some(x=>x.memberId===c.memberId));
    const ledger=events.flatMap(e=>e.entries.filter(x=>x.memberId===c.memberId&&!x.reversed));
    const req=d.requests.filter(x=>x.memberId===c.memberId), balance=ledger.reduce((a,x)=>a+x.delta,0)-req.filter(r=>r.status!=='cancelled').reduce((a,r)=>a+r.cost,0);
-   return {...c,balance,lifetime:ledger.filter(x=>x.delta>0).reduce((a,x)=>a+x.delta,0),ledger,tags:d.tags[c.memberId]||[],requests:req,activities:events.map(e=>{let x=e.roster.find(x=>x.memberId===c.memberId);return {...e,eventId:e.id,group:x.group,consent:x.consent,photos:context(token).parent?(x.photos||[]).filter(p=>['approved','normal','select'].includes(p.status)):x.photos}}),reports:events.flatMap(e=>{let x=e.roster.find(x=>x.memberId===c.memberId);return x.report&& (token===role.staff||x.report.published)?[{...x.report,eventId:e.id,date:e.date,title:e.title}]:[]})}
+   return {...c,balance,lifetime:ledger.filter(x=>x.delta>0).reduce((a,x)=>a+x.delta,0),ledger,tags:d.tags[c.memberId]||[],requests:req,activities:events.map(e=>{let x=e.roster.find(x=>x.memberId===c.memberId);return {...e,eventId:e.id,group:x.group,consent:x.consent,captureRevoked:!!x.captureRevoked,photos:context(token).parent?(!x.captureRevoked?(x.photos||[]):[]).filter(p=>['approved','normal','select'].includes(p.status)):x.photos}}),reports:events.flatMap(e=>{let x=e.roster.find(x=>x.memberId===c.memberId);return x.report&& (token===role.staff||x.report.published)?[{...x.report,eventId:e.id,date:e.date,title:e.title}]:[]})}
   }))
  }
  async function request(path,p={},signin=false,token='') {
@@ -76,9 +76,9 @@
   else if(a==='points'||a==='game'){staff();if(!e||!c)fail('请先签到');e.entries.push({id:id(),memberId:q.memberId,delta:a==='game'?-q.cost:q.delta,reason:q.reason||q.item,at:now(),reversed:false})}
   else if(a==='reverse'){admin();let r=e.entries.find(x=>x.id===q.entryId);if(r)r.reversed=true}
   else if(a==='report'){staff();if(!c)fail('请先签到');if(q.published&&!ctx.staff)fail('需管理员审核发布');c.report={scores:q.scores,comment:q.comment,advice:q.advice||'',published:!!q.published,eventId:e.id,title:e.title,date:e.date}}
-  else if(a==='consent'){parent();if(!c)fail('没有该演示活动');c.consent=!!q.consent}
+  else if(a==='consent'){parent();if(!c||!family(d,token).children.some(x=>x.memberId===q.memberId))fail('没有该演示活动');c.consent=!!q.consent;c.captureRevoked=!q.consent}
   else if(a==='photo'){staff();if(!c||!c.consent)fail('需先同意演示照片使用');let i=id();d.photos[i]=q.data;c.photos.push({id:i,status:'pending'})}
-  else if(a==='image'){const image=d.photos[q.photoId];if(!image)fail('暂无演示照片');if(ctx.parent){const own=new Set(family(d,token).children.map(x=>x.memberId));const visible=d.events.some(ev=>ev.roster.some(rr=>own.has(rr.memberId)&&(rr.photos||[]).some(ph=>ph.id===q.photoId&&['approved','normal','select'].includes(ph.status))));if(!visible)fail('没有可查看的演示照片')}return {data:image}}
+  else if(a==='image'){const image=d.photos[q.photoId];if(!image)fail('暂无演示照片');if(ctx.parent){const own=new Set(family(d,token).children.map(x=>x.memberId));const visible=d.events.some(ev=>ev.roster.some(rr=>own.has(rr.memberId)&&!rr.captureRevoked&&(rr.photos||[]).some(ph=>ph.id===q.photoId&&['approved','normal','select'].includes(ph.status))));if(!visible)fail('没有可查看的演示照片')}return {data:image}}
   else if(a==='photo_status'){admin();for(let ev of d.events)for(let rr of ev.roster)for(let ph of rr.photos)if(ph.id===q.photoId)ph.status=q.status}
   else if(a==='tags'){admin();d.tags[q.memberId]=q.tags||[]}
   else if(a==='redeem'){parent();let child=all.find(x=>x.memberId===q.memberId);let balance=children(d,token).find(x=>x.memberId===q.memberId)?.balance||0;if(balance<20)fail('演示积分不足');d.requests.push({id:id(),memberId:q.memberId,name:child?.name,item:'首次一对一咨询（演示）',status:'pending',cost:20,at:now()})}
