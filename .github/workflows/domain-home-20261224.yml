@@ -1,0 +1,118 @@
+name: Bind official domain to clean V2 site
+on:
+  push:
+    branches: [dot/domain-home-20261224]
+    paths: [".github/workflows/domain-home-20261224.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: official-domain-home-20261224
+  cancel-in-progress: false
+jobs:
+  domain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      SRC: https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com/v2
+      DOMAIN: https://wuhanmeide.com
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "20"
+      - name: Verify current domain and authenticated API
+        run: |
+          set -euo pipefail
+          for p in stars/ demo/start.html; do
+            curl -fsS --retry 4 "$DOMAIN/$p" -o "/tmp/$(echo "$p" | tr / _)"
+          done
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$DOMAIN/public-api/children?page=1&pageSize=1")" = 401
+      - name: Copy latest actual V2 assets without any private snapshots
+        run: |
+          set -euo pipefail
+          mkdir -p domain-main-v2
+          for p in index.html portal.css portal.js config.js cloud-data.js staff.html staff.js unify.css member/index.html volunteer/index.html member-admin/index.html assets/mascot.png assets/yaya-walk/body.png assets/yaya-walk/eyes.png assets/yaya-walk/leaf.png yaya-login-v16.js meide-rounded-ui.woff meide-little-sprout.woff data/settings.json; do
+            mkdir -p "domain-main-v2/$(dirname "$p")"
+            curl --fail --silent --show-error --retry 4 "$SRC/$p" -o "domain-main-v2/$p"
+          done
+          printf '[]\n' > domain-main-v2/data/gallery.json
+          test ! -f domain-main-v2/data/cloudbase-public.json
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          root=Path("domain-main-v2")
+          f=root/"cloud-data.js"
+          s=f.read_text()
+          s,n=re.subn(r'const API\s*=\s*"https://[^"]+/public-api";','const API = location.origin + "/public-api";',s,count=1)
+          assert n==1 or 'location.origin + "/public-api"' in s
+          old='headers:{"Accept":"application/json"}'
+          assert old in s
+          s=s.replace(old,'headers:{"Accept":"application/json","Authorization":"Bearer "+rankingToken()}')
+          s=s.replace('  function configured() { return true; }','  function rankingToken() { const saved=JSON.parse(sessionStorage.getItem("md-v2-session") || "null"); if (!saved?.token) throw new Error("请先登录"); return saved.token; }\n  function configured() { return true; }')
+          assert 'function rankingToken()' in s
+          s=s.replace('  async function loadSnapshot() {','  async function loadSnapshot() {\n    throw new Error("请登录后读取实时积分。");')
+          f.write_text(s)
+          f=root/"config.js"
+          s=f.read_text().replace('const FAMILY_SMS_ENABLED = false;', 'globalThis.FAMILY_SMS_ENABLED = false;')
+          assert 'const FAMILY_SMS_ENABLED' not in s
+          f.write_text(s)
+          f=root/"index.html"
+          s=f.read_text()
+          assert 'yaya-login-v16.js' in s and 'portal.js' in s and '成长档案' in s
+          if '鄂ICP备2026078986号-1' not in s:
+              s=s.replace('</body>','<div style="text-align:center;padding:12px;font-size:13px"><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener" style="color:inherit">鄂ICP备2026078986号-1</a></div></body>')
+          f.write_text(s)
+          PY
+          for f in domain-main-v2/{config,portal,cloud-data,staff,yaya-login-v16}.js; do node --check "$f"; done
+          assert_file=domain-main-v2/cloud-data.js
+          grep -q 'rankingToken()' "$assert_file"
+          grep -q 'location.origin + "/public-api"' "$assert_file"
+          test ! -e domain-main-v2/data/cloudbase-public.json
+      - name: Authenticate to existing CloudBase environment
+        run: |
+          npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+          npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$ENV_ID" --json
+      - name: Deploy clean V2 directory only
+        run: |
+          set -euo pipefail
+          npx --no-install tcb hosting deploy domain-main-v2 domain-main-v2 -e "$ENV_ID"
+          site="${SRC%/v2}/domain-main-v2"
+          curl -fsS --retry 5 "$site/index.html" | grep -q '成长档案'
+          status=$(curl -sS -o /dev/null -w '%{http_code}' "$site/data/cloudbase-public.json")
+          test "$status" = 404
+      - name: Bind new homepage and V2 paths without changing existing routes
+        run: |
+          set -euo pipefail
+          for path in /v2 /; do
+            npx --no-install tcb gateway route list -e "$ENV_ID" -d wuhanmeide.com --path "$path" --json
+            # Preflight: only missing routes may be added, never overwrite an existing site.
+            if [ "$(curl -sS -o /dev/null -w '%{http_code}' "$DOMAIN$path")" != 404 ]; then
+              echo "Route changed by another collaborator; stop without overwriting."
+              exit 1
+            fi
+            printf 'y\n' | npx --no-install tcb gateway route add -e "$ENV_ID" -d wuhanmeide.com --path "$path" --target hosting:staticstore --static-path /domain-main-v2
+          done
+      - name: Verify formal domain, privacy and existing routes
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 15); do
+            if curl -fsS "$DOMAIN/?verify=${GITHUB_RUN_ID}-$attempt" -o /tmp/root.html && grep -q '鄂ICP备2026078986号-1' /tmp/root.html && curl -fsS "$DOMAIN/v2/?verify=${GITHUB_RUN_ID}-$attempt" -o /tmp/v2.html && grep -q '鄂ICP备2026078986号-1' /tmp/v2.html; then break; fi
+            sleep 4
+          done
+          grep -q '鄂ICP备2026078986号-1' /tmp/root.html
+          grep -q '鄂ICP备2026078986号-1' /tmp/v2.html
+          for p in /index.html /v2/portal.js /v2/portal.css /v2/config.js /v2/yaya-login-v16.js /v2/member/ /v2/volunteer/ /v2/member-admin/ /v2/staff.html /stars/ /demo/start.html; do
+            curl -fsS --retry 4 "$DOMAIN$p" -o /dev/null
+            echo "OK $p"
+          done
+          for p in /data/cloudbase-public.json /v2/data/cloudbase-public.json; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' "$DOMAIN$p")
+            test "$code" = 404
+            echo "Protected snapshot absent: $p"
+          done
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$DOMAIN/public-api/children?page=1&pageSize=1")" = 401
+          echo 'Root and V2 live; no private static snapshot; demo and stars intact.'
