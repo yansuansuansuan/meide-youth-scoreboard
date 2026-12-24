@@ -56,5 +56,11 @@ function reportView(r){
 }
 """+s[end:]
     assert "本次六项成长表现" in s and "不用于排名" not in s
+    # Staff role status reflects capture permission, separate from family receiving/viewing.
+    s=s.replace("hint('未授权照片')","hint('未获现场拍摄授权')")
+    s=s.replace("if(p.status==='pending')pending.push(item('照片 '","if(p.status==='pending'&&c.consent&&!c.captureRevoked)pending.push(item('照片 '")
+    i=s.index('function photos(e,c){');j=s.index('function childPick(e,optional=false){',i)
+    photo=s[i:j].replace("!e.closed?form(async()=>{","!e.closed&&c.consent&&!c.captureRevoked?form(async()=>{").replace("submit('上传审核')):null","submit('上传审核')):hint('未获有效现场拍摄授权，或活动已结束。不能上传照片。')")
+    s=s[:i]+photo+s[j:]
     p.write_text(s,encoding='utf-8')
     print('Patched',p)
