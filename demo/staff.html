@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>内部演示 · 工作人员登录 · 美德少年</title>
+  <meta name="theme-color" content="#f6f8f4">
+  <link rel="stylesheet" href="portal.css">
+  <style>
+    .staff-stage{max-width:468px;margin:clamp(40px,8vh,90px) auto;padding:0 18px}
+    .auth{position:relative;background:#fffffff2;backdrop-filter:blur(28px);border:1px solid #fff;
+      border-radius:28px;box-shadow:0 40px 90px -30px #10352266,inset 0 1px 0 #fff;
+      padding:clamp(26px,3.4vw,38px);animation:cardIn .7s var(--ease) both}
+    .staff-head h2{font-size:clamp(24px,2.5vw,30px);letter-spacing:-.04em;font-weight:780;margin:0;color:var(--forest)}
+    .staff-head .sub{font-size:14px;color:var(--muted);margin:9px 0 24px}
+    @keyframes cardIn{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+  </style>
+<meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; form-action 'self'; object-src 'none'">
+</head>
+<body>
+  <div class="ambient" aria-hidden="true"><span class="orb a"></span><span class="orb b"></span><span class="orb c"></span></div>
+
+  <main class="stage staff-stage">
+    <div class="auth-wrap">
+      <section class="auth" aria-label="工作人员登录">
+        <div class="staff-head">
+          <h2>工作人员登录</h2>
+        </div>
+        <form id="form" novalidate>
+          <div class="field">
+            <label for="user">用户名</label>
+            <div class="input-wrap"><input id="user" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="100" placeholder="请输入工作人员用户名" required></div>
+          </div>
+          <div class="field">
+            <label for="pass">密码</label>
+            <div class="input-wrap">
+              <input id="pass" name="password" type="password" autocomplete="current-password" placeholder="请输入密码" required>
+              <button type="button" class="pw-toggle" id="pwToggle" aria-label="显示密码"></button>
+            </div>
+          </div>
+          <button class="btn-primary" id="submit" type="submit"><span>登录</span></button>
+        </form>
+        <div id="msg" class="msg" role="alert" aria-live="polite"></div>
+        <div class="auth-foot">
+          <a class="linkbtn" href="index.html">← 返回首页</a>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="footer"><span>© 美德少年成长积分系统</span></footer>
+
+  <script src="config.js"></script>
+  <script src="demo-api.js"></script>
+  <script src="staff.js"></script>
+</body>
+</html>
