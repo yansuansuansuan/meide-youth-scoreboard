@@ -1,0 +1,42 @@
+name: Demo registration alias hotfix
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/demo-registration-hotfix.yml']
+permissions:
+  contents: read
+concurrency:
+  group: demo-registration-hotfix
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "20"
+      - run: node --check demo/demo-api-single.js && node --check demo/portal-single.js
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Deploy only the two isolated demo auth scripts
+        run: |
+          set -euo pipefail
+          for p in demo/demo-api-single.js demo/portal-single.js; do
+            npx --no-install tcb hosting deploy "$p" "$p" -e "$TCB_ENV_ID"
+          done
+      - name: Verify current published auth scripts
+        run: |
+          set -euo pipefail
+          BASE=https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com
+          for p in demo/demo-api-single.js demo/portal-single.js; do
+            curl -fsS --retry 3 --max-time 15 "$BASE/$p?verify=${GITHUB_RUN_ID}" -o /tmp/reg-check
+            cmp "$p" /tmp/reg-check
+          done
+          curl -fsS --max-time 15 "https://wuhanmeide.com/demo/ai-start.html?verify=${GITHUB_RUN_ID}" | grep -F 'yaya-chat-demo-v2.js'
