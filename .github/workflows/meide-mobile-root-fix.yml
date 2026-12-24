@@ -1,0 +1,82 @@
+name: Repair mobile hero and refresh official root and demo caches
+on:
+  push:
+    branches: [dot/yaya-chat-20261224]
+    paths: ['.github/workflows/meide-mobile-root-fix.yml']
+permissions:
+  contents: read
+concurrency:
+  group: meide-official-footer
+  cancel-in-progress: false
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      DOMAIN: https://wuhanmeide.com
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Build mobile-safe formal and demo homepage from newest verified versions
+        run: |
+          set -euo pipefail
+          mkdir -p fix
+          curl -fsS --retry 4 "$DOMAIN/v2/?mobile=$GITHUB_RUN_ID" -o fix/index.html
+          curl -fsS --retry 4 "$DOMAIN/demo/ai-start.html?mobile=$GITHUB_RUN_ID" -o fix/ai-start.html
+          python - <<'PY'
+          from pathlib import Path
+          mobile=Path('yaya-chat/mobile-fix.css').read_text()
+          p=Path('fix/index.html')
+          s=p.read_text()
+          assert 'yaya-login-v16.js' in s and 'portal.js' in s and 'authModal' in s and '鄂ICP备2026078986号-1' in s
+          if 'href="/demo/ai-start.html"' not in s:
+              old='<a class="staff-entry" href="staff.html">工作人员登录</a>'
+              new='<a class="staff-entry" href="/v2/staff.html">工作人员登录</a><span class="sep">·</span><a class="staff-entry" href="/v2/volunteer/">志愿者登录</a><span class="sep">·</span><a class="staff-entry" href="/demo/ai-start.html">内部演示</a>'
+              assert s.count(old)==1
+              s=s.replace(old,new)
+          if 'yaya-chat.css' not in s: s=s.replace('</head>','<link rel="stylesheet" href="/yaya-chat.css"></head>')
+          if 'yaya-chat.js' not in s: s=s.replace('</body>','<script src="/yaya-chat.js"></script></body>')
+          # Only style and footer changed, do not touch business scripts.
+          s=s.replace('</head>','<style id="meide-mobile-20261224">'+mobile+'</style></head>')
+          assert 'href="/demo/ai-start.html"' in s and 'href="/v2/volunteer/"' in s
+          p.write_text(s)
+          d=Path('fix/ai-start.html')
+          s=d.read_text()
+          assert 'yaya-chat-demo-v2.js' in s and '内部演示' in s
+          s=s.replace('</head>','<style id="meide-mobile-20261224">'+mobile+'</style></head>')
+          d.write_text(s)
+          PY
+      - run: |
+          npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+          npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$ENV_ID" --json
+      - name: Publish only both existing HTML files
+        run: |
+          set -euo pipefail
+          npx --no-install tcb hosting deploy fix/index.html domain-main-v2/index.html -e "$ENV_ID"
+          npx --no-install tcb hosting deploy fix/ai-start.html demo/ai-start.html -e "$ENV_ID"
+      - name: Purge only updated exact URL caches
+        run: |
+          npx --no-install tcb gateway cache purge "$DOMAIN/" "$DOMAIN/index.html" "$DOMAIN/v2/" "$DOMAIN/v2/index.html" "$DOMAIN/demo/ai-start.html" "$DOMAIN/demo/start.html" -d wuhanmeide.com -e "$ENV_ID" -t url -y || echo 'Gateway access mode may not support CDN purge; verify current served content.'
+      - name: Verify root, V2, demo and untouched stars page
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 18); do
+            curl -fsS --max-time 12 "$DOMAIN/?fix=$GITHUB_RUN_ID-$i" -o /tmp/homefix.html || true
+            curl -fsS --max-time 12 "$DOMAIN/v2/?fix=$GITHUB_RUN_ID-$i" -o /tmp/v2fix.html || true
+            curl -fsS --max-time 12 "$DOMAIN/demo/ai-start.html?fix=$GITHUB_RUN_ID-$i" -o /tmp/demofix.html || true
+            if grep -q 'meide-mobile-20261224' /tmp/homefix.html && grep -q 'meide-mobile-20261224' /tmp/v2fix.html && grep -q 'meide-mobile-20261224' /tmp/demofix.html; then break; fi
+            sleep 3
+          done
+          for file in /tmp/homefix.html /tmp/v2fix.html /tmp/demofix.html; do
+            if grep -q 'meide-mobile-20261224' "$file"; then echo "REFRESHED $file"; else echo "CACHE STILL OLD $file"; fi
+          done
+          grep -q 'href="/demo/ai-start.html"' /tmp/homefix.html
+          grep -q 'meide-mobile-20261224' /tmp/homefix.html
+          grep -q 'meide-mobile-20261224' /tmp/demofix.html
+          curl -fsS "$DOMAIN/stars/" -o /dev/null
