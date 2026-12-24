@@ -594,6 +594,27 @@
     options.forEach(o => { const op = el("option", "", o); op.value = o; s.append(op); });
     return { wrap: el("div", "field", el("label", "", label), s), input: s };
   }
+  function gradeFromBirth(value) {
+    if (!value) return null;
+    const birth = new Date(value + "T00:00:00");
+    if (isNaN(birth.valueOf())) return null;
+    const now = new Date();
+    const ref = new Date(now.getMonth() >= 8 ? now.getFullYear() : now.getFullYear() - 1, 8, 1);
+    let age = ref.getFullYear() - birth.getFullYear();
+    if (birth.getMonth() > 8 || (birth.getMonth() === 8 && birth.getDate() > 1)) age--;
+    if (age < 3) return "未入学";
+    if (age === 3) return "幼儿园小班";
+    if (age === 4) return "幼儿园中班";
+    if (age === 5) return "幼儿园大班";
+    if (age <= 11) return "小学" + (age - 5) + "年级";
+    if (age === 12) return "初一";
+    if (age === 13) return "初二";
+    if (age === 14) return "初三";
+    if (age === 15) return "高一";
+    if (age === 16) return "高二";
+    if (age === 17) return "高三";
+    return "其他";
+  }
   function setRegMsg(t) { const n = $("mRegMsg"); if (n) { n.textContent = t || ""; n.className = t ? "msg" : ""; } }
   function renderRegStage() {
     const box = $("mRegBox"), b = $("modalBody");
@@ -687,6 +708,10 @@
     fields.childName = mkField("孩子姓名", "text", { placeholder: "请输入孩子姓名", maxLength: 40, required: true });
     fields.childBirth = mkField("出生日期", "date", { required: true });
     fields.childGrade = mkSelect("当前年级", grades);
+    fields.childBirth.input.addEventListener("change", () => {
+      const grade = gradeFromBirth(fields.childBirth.input.value);
+      if (grade) fields.childGrade.input.value = grade;
+    });
     fields.childSchool = mkField("就读学校", "text", { placeholder: "尚未上学请填「未入学」", maxLength: 100, required: true });
     fields.regUser = mkField("家庭用户名", "text", { placeholder: "工作人员发放的用户名", maxLength: 100, required: true });
     fields.regPass = mkField("密码", "password", { placeholder: "工作人员发放的密码", required: true });
