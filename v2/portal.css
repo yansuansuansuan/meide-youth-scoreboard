@@ -239,7 +239,7 @@ a{color:inherit;text-decoration:none}
 .modal-close::before{content:"×"}
 .modal-close:hover{background:#e5ede2;color:var(--forest)}
 .modal-body{animation:fadeUp .34s var(--ease) both}
-.modal-body h2{font-size:clamp(23px,2.5vw,28px);letter-spacing:-.04em;font-weight:780;margin:0 0 6px;color:var(--forest)}
+.modal-body h2{font-size:clamp(23px,2.5vw,28px);letter-spacing:-.04em;font-weight:780;margin:0 0 18px;color:var(--forest)}
 .modal-body .sub{font-size:13.5px;color:var(--muted);margin:0 0 22px;line-height:1.6}
 .modal-tabs{display:flex;gap:6px;background:#f0f5ec;border-radius:13px;padding:5px;margin-bottom:22px}
 .modal-tabs button{flex:1;border:0;background:transparent;padding:9px;border-radius:10px;font-size:14px;

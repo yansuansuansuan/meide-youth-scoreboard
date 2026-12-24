@@ -456,7 +456,6 @@
     if (mode === "entry") {
       b.replaceChildren(
         el("h2", "", "登录或注册"),
-        el("p", "sub", "选择身份后继续，权限由账号本身决定"),
         el("div", "entry-actions",
           (() => { const x = el("button", "btn-primary", "登录"); x.type = "button"; x.id = "mLogin"; return x; })()),
         el("div", "auth-foot",
@@ -468,7 +467,6 @@
       b.replaceChildren(
         (() => { const x = el("button", "back", "‹ 返回"); x.type = "button"; x.id = "mBack"; return x; })(),
         el("h2", "", action === "login" ? "登录" : "注册"),
-        el("p", "sub", "请选择你的身份"),
         el("div", "role-cards",
           roleCard("parent", "我是家长", "查看孩子的积分与成长记录"),
           roleCard("volunteer", "我是志愿者", "记录活动现场的参与与表现")));
@@ -512,7 +510,6 @@
     b.replaceChildren(
       el("button", "back", "‹ 返回选择身份", { onclick: () => showModalView("choose") }),
       el("h2", "", label),
-      el("p", "sub", pendingTarget ? `登录后即可查看「${LABELS[pendingTarget]}」` : "使用账号密码登录"),
       form,
       el("div", "auth-foot",
         el("span", "foot-note", "还没有账号？"),
@@ -577,8 +574,7 @@
       c.onclick = () => { sessionStorage.setItem(MEMBER_KEY[r], token); location.assign(`${PORTAL_BASE}/${TARGETS[r]}/`); };
       list.append(c);
     });
-    b.replaceChildren(el("h2", "", "选择进入的工作台"),
-      el("p", "sub", "以下入口由账号的真实权限开放"), list);
+    b.replaceChildren(el("h2", "", "选择进入的工作台"), list);
     if (!modal().open) modal().showModal();
   }
 
@@ -604,7 +600,7 @@
     const steps = el("div", "reg-steps", [0, 1, 2].map(i => el("span", i <= regStep ? "on" : "")));
     const stage = el("div", "reg-stage"), nav = el("div", "reg-nav");
     if (regStep === 0) {
-      stage.append(el("h3", "", "家长信息"), el("p", "hint", "留下能联系到你的方式，用于家庭建档与活动核验。"),
+      stage.append(el("h3", "", "家长信息"),
         fields.parentName.wrap, fields.parentContact.wrap, fields.source.wrap);
       const next = el("button", "btn-primary", "下一步 · 孩子资料"); next.type = "button";
       next.onclick = () => {
@@ -614,7 +610,7 @@
       };
       nav.append(next);
     } else if (regStep === 1) {
-      stage.append(el("h3", "", "孩子资料"), el("p", "hint", "一个家庭账号可添加多个孩子，各自记录积分与成长。"),
+      stage.append(el("h3", "", "孩子资料"),
         fields.childName.wrap, el("div", "two", fields.childBirth.wrap, fields.childGrade.wrap), fields.childSchool.wrap);
       const prev = el("button", "btn-outline", "上一步"), next = el("button", "btn-primary", "下一步 · 完成注册");
       prev.type = "button"; next.type = "button";
@@ -628,8 +624,7 @@
       nav.append(prev, next);
     } else {
       stage.append(el("h3", "", "确认并开通"),
-        el("p", "hint", "核对资料后，用工作人员发放的家庭账号完成建档。短信自助开通尚在审核，账号由工作人员发放。"),
-        el("div", "reg-note", "注册资料将真实保存到孩子的成长档案，仅本人与授权工作人员可按职责查看。"),
+        el("p", "hint", "请使用工作人员发放的家庭账号完成建档。"),
         fields.regUser.wrap, fields.regPass.wrap);
       const prev = el("button", "btn-outline", "上一步"), next = el("button", "btn-primary", "完成注册");
       prev.type = "button"; next.type = "button";
@@ -682,8 +677,7 @@
       b.replaceChildren(
         el("button", "back", "‹ 返回选择身份", { onclick: () => showModalView("choose") }),
         el("h2", "", "志愿者注册"),
-        el("p", "sub", "加入现场志愿团队，记录孩子的参与与表现。"),
-        el("div", "reg-note", "志愿者账号由活动工作人员核实后开通并发放用户名与密码。领取后可直接用「登录 → 我是志愿者」进入工作台。"),
+        el("div", "reg-note", "志愿者账号由工作人员核实后开通并发放用户名与密码。"),
         el("div", "auth-foot", el("button", "linkbtn", "已有志愿者账号，去登录 ›", { type: "button", onclick: () => { action = "login"; showModalView("choose"); } })));
       return;
     }
