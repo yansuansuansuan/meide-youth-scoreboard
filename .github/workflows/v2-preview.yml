@@ -96,13 +96,14 @@ jobs:
           fi
           echo "OK /v2/demo.html removed (404)"
           curl --fail --silent --show-error --retry 5 --retry-delay 3 "$site/v2/" -o /tmp/v2-home.html
+          curl --fail --silent --show-error --retry 5 --retry-delay 3 "$site/v2/portal.js" -o /tmp/v2-portal.js
           grep -q '工作人员登录' /tmp/v2-home.html
           grep -q 'authModal' /tmp/v2-home.html
           grep -q '总积分榜' /tmp/v2-home.html
           grep -q '成长档案' /tmp/v2-home.html
-          grep -q 'assets/yaya-walk/body.png' /tmp/v2-home.html
-          grep -q '让每一次参与' /tmp/v2-home.html
-          if grep -q '欢迎回来\|viewEntry\|entryLogin\|pathScene' /tmp/v2-home.html; then echo "FAIL: stale copy"; exit 1; fi
+          grep -q 'assets/yaya-walk/body.png' /tmp/v2-portal.js
+          grep -q '让每一次参与' /tmp/v2-portal.js
+          if grep -q '欢迎回来\|viewEntry\|entryLogin\|pathScene' /tmp/v2-home.html /tmp/v2-portal.js; then echo "FAIL: stale copy"; exit 1; fi
           curl --fail --silent --show-error "$site/" -o /tmp/home-after.html
           sha256sum -c /tmp/home-before.sha
           echo "PASS: v2 preview live; production homepage unchanged"
