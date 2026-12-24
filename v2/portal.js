@@ -1,78 +1,81 @@
-/* 美德少年 · 成长积分系统门户逻辑
-   - 左：芽芽沿成长路径行走；公开内容入口可直接点击查看
-   - 右：登录 / 注册入口 → 点击后才弹出「我是家长 / 我是志愿者」身份选择
-   - 真实 CloudBase Auth v3 用户名密码登录 + 服务端 member_context 按真实权限分发
-   - 家长注册复用真实三步建档表单（member_save_own），不做假注册 */
+/* 美德少年 · 成长积分系统
+   1. 完整品牌功能首页：未登录可浏览，不自动弹窗；登录/注册仅在导航入口
+   2. 统一登录拦截：点任意受保护功能→当前页弹统一登录/注册窗，不跳旧版
+      关闭弹窗停留原页；登录成功直达刚才点击的目标，不要求重新选择
+   3. 真实鉴权：CloudBase Auth v3 /auth/v2/signin/username + 服务端 member_context
+      按账号真实权限分发；家长建档复用 member_save_own；短信功能保持原状
+   4. 未登录绝不加载任何榜单/儿童数据；儿童资料接口由服务端 401 校验 */
 (function () {
   "use strict";
   const PORTAL_BASE = "/v2";
   const $ = id => document.getElementById(id);
-  const targetOf = key => `${PORTAL_BASE}/${key}/`;
-  const portals = {
-    family:   { key: "member",       name: "家长成长空间", desc: "查看孩子的参与记录、公益积分与成长报告" },
-    volunteer:{ key: "volunteer",    name: "志愿者工作台", desc: "按本场分工记录孩子的参与和表现" },
-    staff:    { key: "member-admin", name: "工作人员后台", desc: "查找家庭、统筹活动、审核成长记录" }
+  const SESSION_KEY = "md-v2-session";
+  const MEMBER_KEY = { family: "md-member:family", volunteer: "md-member:volunteer", staff: "md-member:staff" };
+  const TARGETS = { family: "member", volunteer: "volunteer", staff: "member-admin" };
+  const GATED = new Set(["total", "activity", "intro", "gallery", "signup", "archive"]);
+  const LABELS = {
+    home: "首页", total: "总积分榜", activity: "活动榜", intro: "活动介绍",
+    gallery: "往期精彩", signup: "报名入口", archive: "成长档案"
   };
-  const sessionKey = role => "md-member:" + ({ parent: "family", volunteer: "volunteer", staff: "staff" }[role]);
-  let action = "", chosenRole = "", busy = false, regStep = 0;
 
-  function el(tag, cls, ...children) {
+  let session = null;            // { token, ctx, username }
+  let pendingTarget = "";        // 点击功能时记录的目标路由
+  let modalMode = "";            // entry | choose | login | register
+  let action = "login";          // login | register
+  let chosenRole = "parent";     // parent | volunteer（仅界面语境，不授予权限）
+  let regStep = 0, busy = false;
+  let live = null, gallery = null, settings = null, dataStatus = "idle";
+  let selectedActivity = null;
+
+  /* ---------- 工具 ---------- */
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+  const fmtDate = v => { if (!v) return ""; const d = new Date(v + "T00:00:00"); return isNaN(d) ? v : `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}`; };
+  const applyAttrs = (n, obj) => {
+    for (const [k, v] of Object.entries(obj)) {
+      if (v == null || v === false) continue;
+      if (k === "style" && typeof v === "string") n.style.cssText = v;
+      else if (k === "textContent") n.textContent = v;
+      else if (k === "className") n.className = v;
+      else if (k.startsWith("on") && typeof v === "function") n[k.toLowerCase()] = v;
+      else n.setAttribute(k, String(v));
+    }
+  };
+  const el = (tag, cls, ...children) => {
     const n = document.createElement(tag);
-    if (cls) n.className = cls;
-    n.append(...children.flat().filter(c => c != null && c !== false));
+    if (cls && typeof cls === "string") n.className = cls;
+    else if (cls && typeof cls === "object" && !(cls instanceof Node)) applyAttrs(n, cls);
+    for (const c of children.flat()) {
+      if (c == null || c === false) continue;
+      if (typeof c === "object" && !(c instanceof Node)) applyAttrs(n, c);
+      else n.append(c);
+    }
     return n;
-  }
-  const icon = (d, cls = "") => {
+  };
+  const icon = d => {
     const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("fill", "none");
     s.setAttribute("stroke", "currentColor"); s.setAttribute("stroke-width", "1.9");
     s.setAttribute("stroke-linecap", "round"); s.setAttribute("stroke-linejoin", "round");
-    s.setAttribute("aria-hidden", "true"); if (cls) s.setAttribute("class", cls);
+    s.setAttribute("aria-hidden", "true");
     const p = document.createElementNS(s.namespaceURI, "path"); p.setAttribute("d", d); s.append(p);
     return s;
   };
   const ICONS = {
+    arrow: "M4 12h16m-7-7 7 7-7 7",
+    total: "M6 3h12v7a6 6 0 0 1-12 0V3Zm0 2H2v2q0 5 4.6 5M18 5h4v2q0 5-4.6 5M12 16v5m-5 0h10",
+    activity: "M3 20v-6h4v6H3Zm7 0V9h4v11h-4Zm7 0V4h4v16h-4Z",
+    intro: "M4 5h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V7q0-2 2-2ZM7 3v4m10-4v4M2 10h20M6 14h5m-5 3h8",
+    gallery: "M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2Zm-2 13 5-5 4 4 4-5 5 5M16 8h.1",
+    signup: "M4 5h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V7q0-2 2-2ZM8 3v4m8-4v4M8 12h8m-8 3h5",
+    archive: "M4 3h16q2 0 2 2v14q0 2-2 2H4q-2 0-2-2V5q0-2 2-2ZM11 10a2.4 2.4 0 1 1-4.8 0 2.4 2.4 0 1 1 4.8 0ZM5 17q.5-3 3.6-3t3.5 3M15 9h4m-4 4h3",
+    parent: "M12 21v-7Q2 14 2 4Q12 4 12 14Q12 4 22 4Q22 14 12 14Z",
+    volunteer: "M12 20.5S3.5 15 3.5 9.2a4.6 4.6 0 0 1 8.5-2.4 4.6 4.6 0 0 1 8.5 2.4c0 5.8-8.5 11.3-8.5 11.3Z",
     eye: "M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z",
-    eyeOff: "M3 3l18 18M10.6 5.7A10.8 10.8 0 0 1 12 5.5c6.4 0 10 6.5 10 6.5a18 18 0 0 1-3.2 3.9M6.6 6.8A17.7 17.7 0 0 0 2 12s3.6 6.5 10 6.5a10.6 10.6 0 0 0 4-.8M9.9 9.9a3 3 0 0 0 4.2 4.2",
-    arrow: "M4 12h16m-7-7 7 7-7 7"
+    eyeOff: "M3 3l18 18M10.6 5.7A10.8 10.8 0 0 1 12 5.5c6.4 0 10 6.5 10 6.5a18 18 0 0 1-3.2 3.9M6.6 6.8A17.7 17.7 0 0 0 2 12s3.6 6.5 10 6.5a10.6 10.6 0 0 0 4-.8M9.9 9.9a3 3 0 0 0 4.2 4.2"
   };
-
-  function setMsg(id, text, ok = false) {
-    const b = $(id); if (!b) return;
-    b.textContent = text || "";
-    b.className = text ? ("msg" + (ok ? " ok" : "")) : "";
-  }
-  function show(name) {
-    for (const v of ["viewEntry", "viewChoose", "viewLogin", "viewRegister"])
-      $(v).hidden = v !== name;
-  }
-
-  /* ---------- 芽芽沿成长路径行走 ---------- */
-  function startWalk() {
-    const road = $("roadLine"), walker = $("walker"), scene = $("pathScene");
-    if (!road || !walker || !scene) return;
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      const p = road.getPointAtLength(road.getTotalLength() * .5);
-      walker.style.transform = `translate(${p.x}px, ${p.y - 64}px)`;
-      return;
-    }
-    const total = road.getTotalLength();
-    const align = () => {
-      const r = scene.getBoundingClientRect(), box = walker.getBoundingClientRect();
-      return { sx: r.width / 600, sy: r.height / 300, ox: box.width / 2, oy: box.height * .86 };
-    };
-    let scale = align();
-    addEventListener("resize", () => { scale = align(); }, { passive: true });
-    const duration = 11000;
-    let start = null;
-    function frame(t) {
-      if (start == null) start = t;
-      const u = ((t - start) % duration) / duration;
-      const p = road.getPointAtLength(total * u);
-      walker.style.transform = `translate(${p.x * scale.sx - scale.ox}px, ${p.y * scale.sy - scale.oy}px)`;
-      requestAnimationFrame(frame);
-    }
-    requestAnimationFrame(frame);
+  function toast(msg) {
+    const t = $("toast"); t.textContent = msg; t.classList.add("show");
+    setTimeout(() => t.classList.remove("show"), 2200);
   }
 
   /* ---------- 真实请求 ---------- */
@@ -92,7 +95,7 @@
       if (signin && r.status === 429) throw new Error("请求太频繁，请稍后再试。");
       if (!r.ok || !result || (signin && result.error_code)) {
         if (signin) throw new Error("登录失败，请检查用户名和密码。");
-        if (r.status === 401) throw new Error("登录已过期，请重新登录。");
+        if (r.status === 401) { clearSession(); throw new Error("登录已过期，请重新登录。"); }
         const message = String(result?.message || "");
         if (/^[\u4e00-\u9fff，。、；：！【】（）/＋\-0-9\s]{2,85}$/.test(message)) throw new Error(message);
         throw new Error(r.status === 403 ? "此账号暂无该入口权限。" : "操作未能确认，请刷新核对后再试。");
@@ -104,151 +107,541 @@
       throw e;
     } finally { clearTimeout(timeout); }
   }
-  const rpc = (name, p = {}, token) => request("/v1/rdb/rest/rpc/" + name, p, false, token);
+  const rpc = (name, p = {}, token) => request("/v1/rdb/rest/rpc/" + name, p, false, token || session?.token || "");
 
-  /* ---------- 视图流程 ---------- */
-  function openChoose(kind) {
-    action = kind;
-    $("chooseTitle").textContent = kind === "login" ? "登录" : "注册";
-    $("chooseSub").textContent = "请选择你的身份";
-    show("viewChoose");
+  /* ---------- 会话 ---------- */
+  function rolesOf(ctx) {
+    const r = [];
+    if (ctx?.parent === true) r.push("family");
+    if (ctx?.volunteer === true) r.push("volunteer");
+    if (ctx?.staff === true) r.push("staff");
+    return r;
   }
-  function openLogin(role) {
-    chosenRole = role;
-    $("loginTitle").textContent = role === "volunteer" ? "志愿者登录" : "家长登录";
-    $("loginSub").textContent = role === "volunteer" ? "使用志愿者账号登录工作台" : "使用家庭账号查看孩子的成长记录";
-    setMsg("msg", "");
-    show("viewLogin");
-    setTimeout(() => $("user").focus(), 120);
+  function saveSession(token, ctx, username) {
+    session = { token, ctx, username: username || "" };
+    try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch (_) {}
+    // 同步供三端工作台使用（令牌仅存会话存储）
+    Object.keys(MEMBER_KEY).forEach(k => sessionStorage.removeItem(MEMBER_KEY[k]));
+    const roles = rolesOf(ctx);
+    if (roles.length === 1) sessionStorage.setItem(MEMBER_KEY[roles[0]], token);
+    syncNavAuth();
+  }
+  function clearSession() {
+    session = null;
+    try { sessionStorage.removeItem(SESSION_KEY); } catch (_) {}
+    Object.values(MEMBER_KEY).forEach(k => { try { sessionStorage.removeItem(k); } catch (_) {} });
+    syncNavAuth();
+  }
+  async function restoreSession() {
+    let raw;
+    try { raw = sessionStorage.getItem(SESSION_KEY); } catch (_) { return; }
+    if (!raw) return;
+    let saved;
+    try { saved = JSON.parse(raw); } catch (_) { clearSession(); return; }
+    if (!saved?.token) { clearSession(); return; }
+    try {
+      const ctx = await rpc("member_context", {}, saved.token);
+      if (!rolesOf(ctx).length) throw new Error("no role");
+      session = { token: saved.token, ctx, username: saved.username || "" };
+      const roles = rolesOf(ctx);
+      if (roles.length === 1) sessionStorage.setItem(MEMBER_KEY[roles[0]], saved.token);
+      syncNavAuth();
+    } catch (_) { clearSession(); }
+  }
+  function syncNavAuth() {
+    const b = $("navAuth");
+    if (session) {
+      b.classList.add("logged");
+      b.textContent = "已登录 · 退出";
+    } else {
+      b.classList.remove("logged");
+      b.textContent = "登录 / 注册";
+    }
   }
 
-  function setLoading(on) {
-    busy = on;
-    const b = $("submit");
-    b.disabled = on;
-    b.replaceChildren(on ? el("span", "spinner") : el("span", "", "登录"),
-      on ? null : icon(ICONS.arrow, "arrow"));
+  /* ---------- 首页渲染 ---------- */
+  function yayaRig(cls) {
+    return el("div", cls || "yaya-hero", { "aria-hidden": "true" },
+      el("img", "part body", { src: "assets/yaya-walk/body.png", alt: "" }),
+      el("img", "part eyes", { src: "assets/yaya-walk/eyes.png", alt: "" }),
+      el("img", "part leaf", { src: "assets/yaya-walk/leaf.png", alt: "" }));
+  }
+  function featureCard(key, title, desc) {
+    const card = el("button", "feature");
+    card.type = "button";
+    card.style.setProperty("--i", String(["total", "activity", "intro", "gallery", "signup", "archive"].indexOf(key)));
+    card.dataset.gate = key;
+    card.append(
+      el("span", "fi", icon(ICONS[key])),
+      el("h3", "", title),
+      el("p", "", desc),
+      el("span", "go", "›"));
+    return card;
+  }
+  function homePage() {
+    const hero = el("section", "hero",
+      el("div", "hero-copy",
+        el("p", "eyebrow", "公益实践 · 成长可见"),
+        el("h1", "", "让每一次参与，", el("br"), el("em", "", "都有迹可循"), "。"),
+        el("p", "hero-lead", "从报名、参加活动，到记录公益积分与成长档案。陪孩子把每一份善意，走成看得见的成长。"),
+        el("div", "hero-actions",
+          (() => { const b = el("button", "btn-primary", "查看活动与报名", el("span", "arr", "→")); b.type = "button"; b.dataset.gate = "signup"; return b; })(),
+          (() => { const b = el("button", "btn-ghost", "查看成长积分", el("span", "arr", "→")); b.type = "button"; b.dataset.gate = "total"; return b; })())),
+      el("div", "hero-art",
+        el("span", "stage-glow"),
+        el("span", "stage-ring"),
+        el("span", "stage-ground"),
+        yayaRig(),
+        el("span", "float-chip c1", el("span", "dot"), "累计 ", el("b", "", "成长积分"), " 实时记录"),
+        el("span", "float-chip c2", el("span", "dot"), el("b", "", "芽芽"), " 陪你一起成长")));
+
+    const stats = el("section", "stats-strip", { id: "statsStrip", hidden: true },
+      el("div", "stat", el("div", "num", "—"), el("div", "lbl", "上榜少年")),
+      el("div", "stat", el("div", "num", "—"), el("div", "lbl", "公益活动")),
+      el("div", "stat", el("div", "num", "—"), el("div", "lbl", "积分记录")));
+
+    const features = el("section", "section",
+      el("div", "section-head",
+        el("p", "eyebrow", "探索"),
+        el("h2", "", "孩子成长的每一步"),
+        el("p", "", "从积分榜单到往期活动，从报名参与到成长档案，清晰记录每一次公益实践。")),
+      el("div", "feature-grid",
+        featureCard("total", "总积分榜", "所有活动的累计公益积分与排名"),
+        featureCard("activity", "活动榜", "按单场活动查看孩子的参与积分"),
+        featureCard("intro", "活动介绍", "了解美德少年活动与积分规则"),
+        featureCard("gallery", "往期精彩", "回看活动照片与精彩瞬间"),
+        featureCard("signup", "报名入口", "查看最新活动通知与报名方式"),
+        featureCard("archive", "成长档案", "查看自己孩子的积分与成长报告")));
+
+    const journey = el("section", "section",
+      el("div", "journey",
+        el("div", "journey-copy",
+          el("p", "eyebrow", "成长路径"),
+          el("h2", "", "把善意，变成看得见的成长"),
+          el("p", "", "每一次报名、每一场活动、每一分积累，都会被认真记录，汇成孩子专属的成长轨迹。")),
+        el("div", "steps",
+          el("div", "step", el("div", "sn", "01"), el("b", "", "报名参与"), el("small", "", "查看活动通知，加入公益实践")),
+          el("div", "step", el("div", "sn", "02"), el("b", "", "记录积分"), el("small", "", "工作人员记录参与与公益积分")),
+          el("div", "step", el("div", "sn", "03"), el("b", "", "成长可见"), el("small", "", "在成长档案里回看每一份进步")))));
+
+    return el("div", "", hero, stats, features, journey);
   }
 
-  function goByContext(ctx, token, chosen) {
-    const allowed = [];
-    if (ctx.parent === true) allowed.push("family");
-    if (ctx.volunteer === true) allowed.push("volunteer");
-    if (ctx.staff === true) allowed.push("staff");
-    if (!allowed.length) { setMsg("msg", "该账号尚未开通对应入口权限，请联系管理员核实。"); return; }
-    const needed = chosen === "volunteer" ? "volunteer" : "family";
-    if (!allowed.includes(needed)) {
-      setMsg("msg", chosen === "volunteer"
-        ? "此账号不是志愿者账号，请返回选择「我是家长」或联系管理员。"
-        : "此账号不是家长账号，请返回选择「我是志愿者」或联系管理员。");
+  /* ---------- 公开内容数据（仅登录后加载） ---------- */
+  function displayScore(x) { return String(Number(Number(x).toFixed(2))); }
+  function hashCode(s) { return [...String(s)].reduce((a, c) => (a << 5) - a + c.charCodeAt(0) | 0, 0); }
+  const AVATAR_BG = ["#e9f6d7", "#fdf0d5", "#e4f3ee", "#f5e9e2", "#e8eef8", "#f2ecd9"];
+  function totals(activityId = null) {
+    if (!live) return [];
+    const rows = live.children.filter(c => c.active !== false && (c.participant_type || "child") === "child")
+      .map(c => ({ child: c, points: 0, activities: new Set(), count: 0 }));
+    const map = new Map(rows.map(r => [r.child.id, r]));
+    live.ledger.forEach(l => {
+      if (activityId && l.activityId !== activityId) return;
+      const r = map.get(l.childId); if (!r) return;
+      r.points += Number(l.points) || 0; r.activities.add(l.activityId); r.count++;
+    });
+    return rows.filter(r => r.count > 0 && r.points > 0)
+      .map(r => ({ ...r, points: Number(r.points.toFixed(2)), activities: r.activities.size }))
+      .sort((a, b) => b.points - a.points || a.child.name.localeCompare(b.child.name, "zh-CN"));
+  }
+  const rankAt = (rows, i) => rows.findIndex(r => r.points === rows[i].points) + 1;
+  async function ensureContentData() {
+    if (dataStatus === "ready") return true;
+    if (dataStatus === "loading") return false;
+    dataStatus = "loading";
+    try {
+      if (window.MeideCloud?.configured()) live = await window.MeideCloud.loadPublic();
+    } catch (_) {}
+    try { const r = await fetch("data/gallery.json", { cache: "no-store" }); if (r.ok) gallery = await r.json(); } catch (_) {}
+    try { const r = await fetch("data/settings.json", { cache: "no-store" }); if (r.ok) settings = await r.json(); } catch (_) {}
+    dataStatus = "ready";
+    return true;
+  }
+  function fillStats() {
+    const strip = $("statsStrip"); if (!strip || !live || !session) { if (strip) strip.hidden = true; return; }
+    const nums = strip.querySelectorAll(".num");
+    const vals = [totals().length, live.activities.length, live.ledger.length];
+    nums.forEach((n, i) => { n.textContent = String(vals[i]); });
+    strip.hidden = false;
+  }
+
+  /* ---------- 功能视图 ---------- */
+  function viewHead(title) {
+    return el("div", "view-head",
+      el("h1", "", title),
+      (() => { const b = el("button", "crumb", "‹ 返回首页"); b.type = "button"; b.dataset.nav = "home"; return b; })());
+  }
+  function rankingView(isActivity) {
+    const acts = live?.activities || [];
+    if (isActivity && !selectedActivity) selectedActivity = acts[0]?.id || null;
+    const act = isActivity ? acts.find(a => a.id === selectedActivity) : null;
+    const rows = (isActivity && !act) ? [] : totals(isActivity ? act.id : null);
+    const card = el("div", "panel-card");
+    const top = el("div", "link-row", { style: "justify-content:space-between;margin-bottom:8px" });
+    if (isActivity && acts.length) {
+      const sel = el("select", "search", { style: "max-width:340px", id: "actSel", "aria-label": "选择活动榜" });
+      acts.forEach(a => { const o = el("option", "", [fmtDate(a.date), a.title].filter(Boolean).join(" · ")); o.value = a.id; if (a.id === selectedActivity) o.selected = true; sel.append(o); });
+      sel.onchange = () => { selectedActivity = sel.value; renderView(); };
+      top.append(sel);
+    } else {
+      top.append(el("span", "", { style: "font-size:13px;color:var(--muted)" }, isActivity ? "暂无活动" : "所有活动的累计积分"));
+    }
+    top.append(el("span", "", { style: "font-size:12.5px;color:var(--muted)" }, `上榜 ${rows.length} 人`));
+    card.append(top);
+
+    if (rows.length) {
+      const order = rows.length < 3 ? rows.map((_, i) => i) : [1, 0, 2];
+      const cls = rows.length < 3 ? ["first", "second"] : ["second", "first", "third"];
+      const podium = el("div", "podium");
+      order.forEach((idx, i) => {
+        const r = rows[idx]; if (!r) { podium.append(el("div")); return; }
+        const ava = el("div", "ava", esc(r.child.name.slice(0, 1)));
+        ava.style.background = AVATAR_BG[Math.abs(hashCode(r.child.id)) % AVATAR_BG.length];
+        podium.append(el("div", `podium-item ${cls[i]}`,
+          el("div", "medal", rankAt(rows, idx)), ava,
+          el("strong", "", esc(r.child.name)),
+          el("div", "sc", displayScore(r.points), " 分"),
+          el("div", "mt", "参与 ", r.activities, " 场活动")));
+      });
+      card.append(podium);
+    }
+
+    const search = el("input", "search", { type: "search", id: "rankSearch", placeholder: "搜索孩子姓名", "aria-label": "搜索孩子姓名" });
+    const empty = el("div", "empty", "", { hidden: true });
+    const table = el("table", "rank-table",
+      el("thead", "", el("tr", "", el("th", "", "排名"), el("th", "", "姓名"), el("th", "", "参与活动"), el("th", "", "积分"))),
+      el("tbody", "", rows.map((r, i) => el("tr", { "data-name": esc(r.child.name) },
+        el("td", "", el("span", "rank-num", String(rankAt(rows, i)).padStart(2, "0"))),
+        el("td", "", esc(r.child.name)),
+        el("td", "", "参加 ", r.activities, " 场"),
+        el("td", "score", displayScore(r.points), " 分")))));
+    search.oninput = () => {
+      const q = search.value.trim(); let m = 0;
+      table.querySelectorAll("tbody tr").forEach(tr => { const ok = tr.dataset.name.includes(q); tr.hidden = !ok; if (ok) m++; });
+      empty.hidden = !(rows.length && m === 0);
+      const pod = card.querySelector(".podium"); if (pod) pod.hidden = !!q;
+    };
+    card.append(el("div", "search-row", search), empty, table);
+    return el("div", "", viewHead(isActivity ? "活动榜" : "总积分榜"), card);
+  }
+  function introView() {
+    const card = el("div", "panel-card info-block",
+      el("h3", "", "参加美德少年活动"),
+      el("p", "", "孩子在活动中参与实践、完成任务，工作人员会记录每一次参与和获得的公益积分。积分与成长记录可在成长档案中查看，公开榜单展示脱敏后的累计积分。"),
+      el("div", "link-row",
+        (() => { const b = el("button", "btn-primary", "查看活动与报名", el("span", "arr", "→")); b.type = "button"; b.dataset.gate = "signup"; return b; })(),
+        (() => { const b = el("button", "btn-ghost", "查看总积分榜"); b.type = "button"; b.dataset.gate = "total"; return b; })()));
+    return el("div", "", viewHead("活动介绍"), card);
+  }
+  function galleryView() {
+    const photos = (gallery || []).filter(g => g && g.cover && !g.cover.includes("placeholder"));
+    const card = el("div", "panel-card");
+    if (photos.length) {
+      card.append(el("div", "gallery-grid", photos.map(g => el("article", "photo-card",
+        el("div", "photo-thumb", el("img", { src: esc(g.cover), alt: "" })),
+        el("div", "photo-body", el("h3", "", esc(g.title || "活动照片")),
+          el("p", "", (g.date ? fmtDate(g.date) + " · " : "") + esc(g.desc || "")))))));
+    } else {
+      card.append(el("div", "empty", "暂无已发布的活动照片"),
+        yayaRig("mini-yaya"));
+    }
+    return el("div", "", viewHead("往期精彩"), card);
+  }
+  function signupView() {
+    const url = settings?.registrationUrl || "";
+    const notice = el("div", "notice", el("strong", "", "活动通知"),
+      el("p", "", settings?.announcement || "暂无新的活动通知，请留意工作人员发布的活动信息。"));
+    const row = el("div", "link-row");
+    if (/^https?:\/\//i.test(url)) {
+      const a = el("a", "btn-primary", "打开报名推文", el("span", "arr", "→"));
+      a.href = esc(url); a.target = "_blank"; a.rel = "noopener noreferrer";
+      const copy = el("button", "btn-ghost", "复制链接"); copy.type = "button";
+      copy.onclick = async () => { try { await navigator.clipboard.writeText(url); toast("链接已复制"); } catch (_) { toast("复制失败，请手动复制"); } };
+      row.append(a, copy);
+    } else {
+      row.append(el("p", "", { style: "font-size:13.5px;color:var(--muted)" }, "暂无开放报名的活动"));
+    }
+    const card = el("div", "panel-card info-block", notice, row);
+    return el("div", "", viewHead("报名入口"), card);
+  }
+  function loadingView() {
+    return el("div", "", viewHead(LABELS[currentRoute()] || "加载中"),
+      el("div", "panel-card", el("div", "empty", "正在读取最新内容…")));
+  }
+
+  /* ---------- 路由与登录拦截 ---------- */
+  const currentRoute = () => (location.hash || "#/home").replace(/^#\//, "").split("?")[0] || "home";
+  function goHome() {
+    if (location.hash !== "#/home") location.hash = "#/home";
+    else renderView();
+  }
+  function handleRoute() {
+    const route = currentRoute();
+    syncNav(route);
+    if (!GATED.has(route)) { renderView(); return; }
+    if (!session) {
+      // 未登录直达深层功能路由：留在原页（首页）并弹统一登录窗，不渲染受保护内容
+      pendingTarget = route;
+      if (location.hash !== "#/home") history.replaceState(null, "", "#/home");
+      renderView();
+      openModal("login");
       return;
     }
-    if (allowed.length === 1) {
-      sessionStorage.setItem(sessionKey(allowed[0]), token);
-      location.assign(targetOf(portals[allowed[0]].key));
+    pendingTarget = "";
+    renderView();
+  }
+  function syncNav(route) {
+    document.querySelectorAll("#nav a").forEach(a => {
+      a.classList.toggle("active", a.getAttribute("href") === "#/" + route);
+    });
+  }
+  function renderView() {
+    const route = currentRoute();
+    if (!GATED.has(route)) { $("view").replaceChildren(homePage()); return; }
+    if (!session) { $("view").replaceChildren(homePage()); return; }
+    if (dataStatus !== "ready") {
+      $("view").replaceChildren(loadingView());
+      ensureContentData().then(() => {
+        if (session && GATED.has(currentRoute())) { fillStats(); renderView(); }
+      });
       return;
     }
-    const origCards = $("viewChoose").querySelectorAll(".role-card[data-role]");
-    origCards.forEach(c => c.remove());
+    let node;
+    switch (route) {
+      case "total": node = rankingView(false); break;
+      case "activity": node = rankingView(true); break;
+      case "intro": node = introView(); break;
+      case "gallery": node = galleryView(); break;
+      case "signup": node = signupView(); break;
+      case "archive": node = null; break;
+      default: node = homePage();
+    }
+    if (route === "archive") {
+      // 成长档案 = 真实家庭工作台，需家长权限，直接按真实角色进入
+      if (session.ctx?.parent === true) {
+        sessionStorage.setItem(MEMBER_KEY.family, session.token);
+        location.assign(`${PORTAL_BASE}/member/`);
+      } else {
+        $("view").replaceChildren(viewHead("成长档案"),
+          el("div", "panel-card info-block",
+            el("h3", "", "需要家长账号"),
+            el("p", "", "成长档案仅对已开通的家长账号开放。当前账号未开通家庭权限，请联系工作人员核实，或使用家长账号重新登录。"),
+            (() => { const b = el("button", "btn-ghost", "切换账号登录"); b.type = "button"; b.onclick = () => clearSession(); return b; })()));
+      }
+      return;
+    }
+    $("view").replaceChildren(node);
+    fillStats();
+  }
+
+  /* ---------- 统一登录 / 注册弹窗 ---------- */
+  const modal = () => $("authModal");
+  function openModal(mode = "login") {
+    pendingTarget = pendingTarget || "";
+    modalMode = mode;
+    showModalView(mode);
+    if (!modal().open) modal().showModal();
+  }
+  function closeModal() {
+    if (modal().open) modal().close();
+    // 关闭弹窗：清除待办目标，停留当前页，恢复访客态
+    pendingTarget = "";
+    if (location.hash !== "#/home" && !session) history.replaceState(null, "", "#/home");
+    if (!session) renderView();
+  }
+  function showModalView(mode) {
+    modalMode = mode;
+    const b = $("modalBody");
+    if (mode === "entry") {
+      b.replaceChildren(
+        el("h2", "", "登录或注册"),
+        el("p", "sub", "选择身份后继续，权限由账号本身决定"),
+        el("div", "entry-actions",
+          (() => { const x = el("button", "btn-primary", "登录"); x.type = "button"; x.id = "mLogin"; return x; })(),
+          (() => { const x = el("button", "btn-outline", "注册"); x.type = "button"; x.id = "mRegister"; return x; })()));
+      $("mLogin").onclick = () => { action = "login"; showModalView("choose"); };
+      $("mRegister").onclick = () => { action = "register"; showModalView("choose"); };
+    } else if (mode === "choose") {
+      b.replaceChildren(
+        (() => { const x = el("button", "back", "‹ 返回"); x.type = "button"; x.id = "mBack"; return x; })(),
+        el("h2", "", action === "login" ? "登录" : "注册"),
+        el("p", "sub", "请选择你的身份"),
+        el("div", "role-cards",
+          roleCard("parent", "我是家长", "查看孩子的积分与成长记录"),
+          roleCard("volunteer", "我是志愿者", "记录活动现场的参与与表现")));
+      $("mBack").onclick = () => showModalView("entry");
+      b.querySelectorAll(".role-card[data-role]").forEach(c => {
+        c.onclick = () => {
+          chosenRole = c.dataset.role;
+          showModalView(action === "login" ? "login" : "register");
+        };
+      });
+    } else if (mode === "login") {
+      showLoginForm();
+    } else if (mode === "register") {
+      showRegisterForm();
+    }
+  }
+  function roleCard(role, title, desc) {
+    const c = el("button", "role-card", { "data-role": role });
+    c.type = "button";
+    c.append(
+      el("span", "rc-icon", icon(ICONS[role])),
+      el("span", "", el("b", "", title), el("small", "", desc)),
+      el("span", "rc-arrow", "›"));
+    return c;
+  }
+  function showLoginForm() {
+    const b = $("modalBody");
+    const user = el("input", { id: "mUser", type: "text", required: true, autocomplete: "username", autocapitalize: "none", spellcheck: "false", maxLength: "100", placeholder: "请输入用户名" });
+    const pass = el("input", { id: "mPass", type: "password", required: true, autocomplete: "current-password", placeholder: "请输入密码" });
+    const toggle = el("button", "pw-toggle", { type: "button", id: "mPwToggle", "aria-label": "显示密码" });
+    const submit = el("button", "btn-primary", { type: "submit", id: "mSubmit" });
+    const msg = el("div", "msg", { id: "mMsg", role: "alert", "aria-live": "polite" });
+    const form = el("form", "",
+      el("div", "field", el("label", { for: "mUser" }, "用户名"), el("div", "input-wrap", user)),
+      el("div", "field", el("label", { for: "mPass" }, "密码"), el("div", "input-wrap", pass, toggle)),
+      submit, msg);
+    form.onsubmit = e => { e.preventDefault(); doLogin(user.value.trim(), pass.value, msg, submit); };
+    toggle.replaceChildren(icon(ICONS.eye));
+    toggle.onclick = () => { const show = pass.type === "password"; pass.type = show ? "text" : "password"; toggle.replaceChildren(icon(show ? ICONS.eyeOff : ICONS.eye)); };
+    const label = chosenRole === "volunteer" ? "志愿者登录" : "家长登录";
+    b.replaceChildren(
+      el("button", "back", "‹ 返回选择身份", { onclick: () => showModalView("choose") }),
+      el("h2", "", label),
+      el("p", "sub", pendingTarget ? `登录后即可查看「${LABELS[pendingTarget]}」` : "使用账号密码登录"),
+      form,
+      el("div", "auth-foot", el("button", "linkbtn", "还没有账号？去注册 ›", { type: "button", onclick: () => { action = "register"; showModalView("choose"); } })));
+    setSubmitLoading(submit, false);
+    setTimeout(() => user.focus(), 100);
+  }
+  function setSubmitLoading(btn, on, text = "登录") {
+    btn.disabled = on;
+    btn.replaceChildren(on ? el("span", "spinner") : el("span", "", text), on ? null : icon(ICONS.arrow));
+    const svg = btn.querySelector("svg"); if (svg) svg.classList.add("arrow");
+  }
+  async function doLogin(username, password, msg, submit) {
+    if (busy) return;
+    if (!username || !password) { msg.textContent = "请填写用户名和密码。"; return; }
+    msg.textContent = ""; busy = true; setSubmitLoading(submit, true);
+    try {
+      const j = await request("/auth/v2/signin/username", { username, password }, true);
+      const token = j.access_token || j.data?.session?.access_token;
+      if (!token) throw new Error("登录失败，请检查用户名和密码。");
+      const ctx = await rpc("member_context", {}, token);
+      if (!rolesOf(ctx).length) throw new Error("此账号尚未开通对应入口权限，请联系管理员核实。");
+      $("mPass").value = "";
+      onAuthed(token, ctx, username);
+    } catch (err) {
+      msg.textContent = err.message || "暂时无法完成登录，请稍后重试。";
+      $("mPass")?.focus();
+    } finally { busy = false; setSubmitLoading(submit, false); }
+  }
+  function onAuthed(token, ctx, username) {
+    saveSession(token, ctx, username);
+    const target = pendingTarget;
+    closeModal();
+    if (target && target !== "archive") {
+      // 直达刚才点击的目标功能，不要求重新选择身份
+      location.hash = "#/" + target;
+      handleRoute();
+      toast(`已进入${LABELS[target]}`);
+      return;
+    }
+    if (target === "archive") {
+      location.hash = "#/archive";
+      handleRoute();
+      return;
+    }
+    // 从导航「登录/注册」进入：按真实权限分发到对应工作台
+    const roles = rolesOf(ctx);
+    if (roles.length === 1) {
+      sessionStorage.setItem(MEMBER_KEY[roles[0]], token);
+      location.assign(`${PORTAL_BASE}/${TARGETS[roles[0]]}/`);
+      return;
+    }
+    showRoleDispatch(ctx, token, roles);
+  }
+  function showRoleDispatch(ctx, token, roles) {
+    const b = $("modalBody");
     const list = el("div", "role-cards");
-    for (const role of allowed) {
-      const p = portals[role];
-      const b = el("button", "role-card",
-        el("span", "rc-icon", icon(role === "family" ? "M12 21v-7Q2 14 2 4Q12 4 12 14Q12 4 22 4Q22 14 12 14Z"
-          : role === "volunteer" ? "M12 20.5S3.5 15 3.5 9.2a4.6 4.6 0 0 1 8.5-2.4 4.6 4.6 0 0 1 8.5 2.4c0 5.8-8.5 11.3-8.5 11.3Z"
-          : "M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20")),
-        el("span", "", el("b", "", p.name), el("small", "", p.desc)),
-        el("span", "rc-arrow", "›"));
-      b.type = "button";
-      b.onclick = () => { sessionStorage.setItem(sessionKey(role), token); location.assign(targetOf(p.key)); };
-      list.append(b);
-    }
-    $("chooseTitle").textContent = "选择进入的工作台";
-    $("chooseSub").textContent = "以下入口由账号的真实权限开放";
-    show("viewChoose");
-    $("viewChoose").querySelector(".role-cards").replaceWith(list);
+    const names = { family: "家长成长空间", volunteer: "志愿者工作台", staff: "工作人员后台" };
+    const descs = { family: "查看孩子的积分与成长记录", volunteer: "记录现场参与与表现", staff: "查找家庭、统筹活动" };
+    roles.forEach(r => {
+      const c = roleCard(r, names[r], descs[r]);
+      c.onclick = () => { sessionStorage.setItem(MEMBER_KEY[r], token); location.assign(`${PORTAL_BASE}/${TARGETS[r]}/`); };
+      list.append(c);
+    });
+    b.replaceChildren(el("h2", "", "选择进入的工作台"),
+      el("p", "sub", "以下入口由账号的真实权限开放"), list);
+    if (!modal().open) modal().showModal();
   }
 
   /* ---------- 家长注册：真实三步建档表单 ---------- */
-  const grades = ["未入学","幼儿园小班","幼儿园中班","幼儿园大班","小学1年级","小学2年级","小学3年级","小学4年级","小学5年级","小学6年级","初一","初二","初三","高一","高二","高三","其他"];
-  const sources = ["微信公众号/朋友圈","学校或老师推荐","社区活动","商场/线下公益活动","亲友推荐","其他"];
+  const grades = ["未入学", "幼儿园小班", "幼儿园中班", "幼儿园大班", "小学1年级", "小学2年级", "小学3年级", "小学4年级", "小学5年级", "小学6年级", "初一", "初二", "初三", "高一", "高二", "高三", "其他"];
+  const sources = ["微信公众号/朋友圈", "学校或老师推荐", "社区活动", "商场/线下公益活动", "亲友推荐", "其他"];
   const fields = {};
   function mkField(label, type, opts = {}) {
-    const input = el("input", "", null);
-    input.type = type;
+    const input = el("input", { type });
     if (opts.placeholder) input.placeholder = opts.placeholder;
     if (opts.maxLength) input.maxLength = opts.maxLength;
     if (opts.required) input.required = true;
-    const wrap = el("div", "field", el("label", "", label), el("div", "input-wrap", input));
-    return { wrap, input };
+    return { wrap: el("div", "field", el("label", "", label), el("div", "input-wrap", input)), input };
   }
   function mkSelect(label, options) {
-    const s = el("select", "reg-select");
-    for (const o of options) { const op = el("option", "", o); op.value = o; s.append(op); }
-    const wrap = el("div", "field", el("label", "", label), s);
-    return { wrap, input: s };
+    const s = el("select", {});
+    options.forEach(o => { const op = el("option", "", o); op.value = o; s.append(op); });
+    return { wrap: el("div", "field", el("label", "", label), s), input: s };
   }
-
+  function setRegMsg(t) { const n = $("mRegMsg"); if (n) { n.textContent = t || ""; n.className = t ? "msg" : ""; } }
   function renderRegStage() {
-    const box = $("regBox");
-    const steps = el("div", "reg-steps", [0,1,2].map(i => el("span", i <= regStep ? "on" : "")));
-    const stage = el("div", "reg-stage");
-    const nav = el("div", "reg-nav");
+    const box = $("mRegBox"), b = $("modalBody");
+    const steps = el("div", "reg-steps", [0, 1, 2].map(i => el("span", i <= regStep ? "on" : "")));
+    const stage = el("div", "reg-stage"), nav = el("div", "reg-nav");
     if (regStep === 0) {
-      stage.append(
-        el("h3", "", "家长信息"),
-        el("p", "hint", "留下能联系到你的方式，用于家庭建档与活动核验。"),
-        fields.parentName.wrap, fields.parentContact.wrap, fields.source.wrap
-      );
-      const next = el("button", "btn-primary", "下一步 · 孩子资料");
-      next.type = "button";
+      stage.append(el("h3", "", "家长信息"), el("p", "hint", "留下能联系到你的方式，用于家庭建档与活动核验。"),
+        fields.parentName.wrap, fields.parentContact.wrap, fields.source.wrap);
+      const next = el("button", "btn-primary", "下一步 · 孩子资料"); next.type = "button";
       next.onclick = () => {
-        if (!fields.parentName.input.value.trim()) return setMsg("regMsg", "请填写家长真实姓名。");
-        if (fields.parentContact.input.value.trim().replace(/\D/g, "").length < 7) return setMsg("regMsg", "请填写有效的联系电话。");
-        setMsg("regMsg", ""); regStep = 1; renderRegStage();
+        if (!fields.parentName.input.value.trim()) return setRegMsg("请填写家长真实姓名。");
+        if (fields.parentContact.input.value.trim().replace(/\D/g, "").length < 7) return setRegMsg("请填写有效的联系电话。");
+        setRegMsg(""); regStep = 1; renderRegStage();
       };
       nav.append(next);
     } else if (regStep === 1) {
-      stage.append(
-        el("h3", "", "孩子资料"),
-        el("p", "hint", "一个家庭账号可添加多个孩子，各自记录积分与成长。"),
-        fields.childName.wrap,
-        el("div", "two", fields.childBirth.wrap, fields.childGrade.wrap),
-        fields.childSchool.wrap
-      );
+      stage.append(el("h3", "", "孩子资料"), el("p", "hint", "一个家庭账号可添加多个孩子，各自记录积分与成长。"),
+        fields.childName.wrap, el("div", "two", fields.childBirth.wrap, fields.childGrade.wrap), fields.childSchool.wrap);
       const prev = el("button", "btn-outline", "上一步"), next = el("button", "btn-primary", "下一步 · 完成注册");
       prev.type = "button"; next.type = "button";
-      prev.onclick = () => { setMsg("regMsg", ""); regStep = 0; renderRegStage(); };
+      prev.onclick = () => { setRegMsg(""); regStep = 0; renderRegStage(); };
       next.onclick = () => {
-        if (!fields.childName.input.value.trim()) return setMsg("regMsg", "请填写孩子姓名。");
-        if (!fields.childBirth.input.value) return setMsg("regMsg", "请填写孩子出生日期。");
-        if (!fields.childSchool.input.value.trim()) return setMsg("regMsg", "请填写就读学校，未上学可填「未入学」。");
-        setMsg("regMsg", ""); regStep = 2; renderRegStage();
+        if (!fields.childName.input.value.trim()) return setRegMsg("请填写孩子姓名。");
+        if (!fields.childBirth.input.value) return setRegMsg("请填写孩子出生日期。");
+        if (!fields.childSchool.input.value.trim()) return setRegMsg("请填写就读学校，未上学可填「未入学」。");
+        setRegMsg(""); regStep = 2; renderRegStage();
       };
       nav.append(prev, next);
     } else {
-      stage.append(
-        el("h3", "", "确认并开通"),
+      stage.append(el("h3", "", "确认并开通"),
         el("p", "hint", "核对资料后，用工作人员发放的家庭账号完成建档。短信自助开通尚在审核，账号由工作人员发放。"),
         el("div", "reg-note", "注册资料将真实保存到孩子的成长档案，仅本人与授权工作人员可按职责查看。"),
-        fields.regUser.wrap, fields.regPass.wrap
-      );
+        fields.regUser.wrap, fields.regPass.wrap);
       const prev = el("button", "btn-outline", "上一步"), next = el("button", "btn-primary", "完成注册");
       prev.type = "button"; next.type = "button";
-      prev.onclick = () => { setMsg("regMsg", ""); regStep = 1; renderRegStage(); };
+      prev.onclick = () => { setRegMsg(""); regStep = 1; renderRegStage(); };
       next.onclick = submitRegistration;
       nav.append(prev, next);
     }
-    box.replaceChildren(el("div", "reg-head", el("h2", "", "注册家长账号")), steps, stage, nav);
+    box.replaceChildren(steps, stage, nav);
   }
-
   async function submitRegistration() {
     if (busy) return;
     const username = fields.regUser.input.value.trim(), password = fields.regPass.input.value;
-    if (!username || !password) return setMsg("regMsg", "请填写工作人员发放的用户名和密码。");
-    setMsg("regMsg", ""); busy = true;
-    const nextBtn = $("regBox").querySelector(".reg-nav .btn-primary");
-    const label = nextBtn.textContent; nextBtn.disabled = true; nextBtn.textContent = "提交中…";
+    if (!username || !password) return setRegMsg("请填写工作人员发放的用户名和密码。");
+    setRegMsg(""); busy = true;
+    const btn = $("mRegBox").querySelector(".reg-nav .btn-primary");
+    const label = btn.textContent; btn.disabled = true; btn.textContent = "提交中…";
     try {
       const j = await request("/auth/v2/signin/username", { username, password }, true);
       const token = j.access_token || j.data?.session?.access_token;
@@ -259,8 +652,7 @@
       const d = new Date(birthday + "T00:00:00Z");
       let ageNum = 0;
       if (Number.isFinite(d.valueOf())) {
-        const now = new Date();
-        ageNum = now.getFullYear() - d.getUTCFullYear();
+        const now = new Date(); ageNum = now.getFullYear() - d.getUTCFullYear();
         if (now.getMonth() + 1 < d.getUTCMonth() + 1) ageNum--;
         ageNum = Math.max(0, Math.min(25, ageNum));
       }
@@ -273,25 +665,22 @@
           school: fields.childSchool.input.value.trim(), grade: fields.childGrade.input.value }],
         p_revision: 0
       }, token);
-      sessionStorage.setItem(sessionKey("family"), token);
-      location.assign(targetOf("member"));
+      sessionStorage.setItem(MEMBER_KEY.family, token);
+      location.assign(`${PORTAL_BASE}/member/`);
     } catch (e) {
-      setMsg("regMsg", e.message || "注册未能完成，请稍后重试。");
-      nextBtn.disabled = false; nextBtn.textContent = label; busy = false;
+      setRegMsg(e.message || "注册未能完成，请稍后重试。");
+      btn.disabled = false; btn.textContent = label; busy = false;
     }
   }
-
-  function openRegister(role) {
-    chosenRole = role;
-    setMsg("regMsg", "");
-    if (role === "volunteer") {
-      $("regBox").replaceChildren(
-        el("div", "reg-head", el("h2", "", "志愿者注册"),
-          el("p", "sub", "加入现场志愿团队，记录孩子的参与与表现。")),
+  function showRegisterForm() {
+    const b = $("modalBody");
+    if (chosenRole === "volunteer") {
+      b.replaceChildren(
+        el("button", "back", "‹ 返回选择身份", { onclick: () => showModalView("choose") }),
+        el("h2", "", "志愿者注册"),
+        el("p", "sub", "加入现场志愿团队，记录孩子的参与与表现。"),
         el("div", "reg-note", "志愿者账号由活动工作人员核实后开通并发放用户名与密码。领取后可直接用「登录 → 我是志愿者」进入工作台。"),
-        el("div", "auth-foot", el("button", "linkbtn", "已有志愿者账号，去登录 ›", () => openLogin("volunteer")))
-      );
-      show("viewRegister");
+        el("div", "auth-foot", el("button", "linkbtn", "已有志愿者账号，去登录 ›", { type: "button", onclick: () => { action = "login"; showModalView("choose"); } })));
       return;
     }
     fields.parentName = mkField("家长真实姓名", "text", { placeholder: "请输入监护人姓名", maxLength: 40, required: true });
@@ -305,61 +694,63 @@
     fields.regPass = mkField("密码", "password", { placeholder: "工作人员发放的密码", required: true });
     fields.childSchool.input.value = "未入学";
     regStep = 0;
+    const box = el("div", { id: "mRegBox" });
+    const msg = el("div", "msg", { id: "mRegMsg", role: "alert", "aria-live": "polite" });
+    b.replaceChildren(
+      el("button", "back", "‹ 返回选择身份", { onclick: () => showModalView("choose") }),
+      el("div", "", box),
+      msg);
     renderRegStage();
-    show("viewRegister");
   }
 
-  function setLoginLoading(on) {
-    busy = on; const b = $("submit"); b.disabled = on;
-    b.replaceChildren(on ? el("span", "spinner") : el("span", "", "登录"),
-      on ? null : icon(ICONS.arrow, "arrow"));
-  }
-
+  /* ---------- 事件绑定 ---------- */
   function bind() {
-    $("entryLogin").onclick = () => openChoose("login");
-    $("entryRegister").onclick = () => openChoose("register");
-    $("entryArchive").onclick = () => openChoose("login");
-    $("chooseBack").onclick = () => show("viewEntry");
-    $("loginBack").onclick = () => openChoose(action || "login");
-    $("regBack").onclick = () => openChoose(action || "register");
-    $("toRegister").onclick = () => openChoose("register");
-    document.querySelectorAll("#viewChoose .role-card[data-role]").forEach(b => {
-      b.onclick = () => {
-        if (action === "register") openRegister(b.dataset.role);
-        else openLogin(b.dataset.role);
-      };
+    // 导航与汉堡
+    const nav = $("nav"), menu = $("menuBtn");
+    const setNav = open => { nav.classList.toggle("open", open); menu.setAttribute("aria-expanded", String(open)); };
+    menu.onclick = () => setNav(!nav.classList.contains("open"));
+    nav.addEventListener("click", e => { if (e.target.closest("a")) setNav(false); });
+    document.addEventListener("pointerdown", e => { if (!nav.contains(e.target) && !menu.contains(e.target)) setNav(false); });
+
+    // 弹窗关闭
+    $("modalClose").onclick = closeModal;
+    modal().onclick = e => { if (e.target === modal()) closeModal(); };
+    modal().oncancel = e => { e.preventDefault(); closeModal(); };
+
+    // 导航「登录 / 注册」或「已登录 · 退出」
+    $("navAuth").onclick = () => {
+      if (session) {
+        clearSession(); dataStatus = "idle"; live = gallery = settings = null;
+        pendingTarget = ""; goHome(); toast("已退出登录");
+      } else {
+        pendingTarget = ""; action = "login"; openModal("entry");
+      }
+    };
+
+    // 所有 data-gate / data-nav 入口
+    document.addEventListener("click", e => {
+      const gate = e.target.closest("[data-gate]");
+      if (gate) {
+        e.preventDefault();
+        const key = gate.dataset.gate;
+        if (!GATED.has(key)) return;
+        if (!session) { pendingTarget = key; action = "login"; openModal("entry"); return; }
+        location.hash = "#/" + key;
+        handleRoute();
+        return;
+      }
+      const nv = e.target.closest("[data-nav]");
+      if (nv) { e.preventDefault(); goHome(); }
     });
-    $("pwToggle").onclick = () => {
-      const i = $("pass"), showPw = i.type === "password";
-      i.type = showPw ? "text" : "password";
-      $("pwToggle").replaceChildren(icon(showPw ? ICONS.eyeOff : ICONS.eye));
-      $("pwToggle").setAttribute("aria-label", showPw ? "隐藏密码" : "显示密码");
-    };
-    $("loginForm").onsubmit = async e => {
-      e.preventDefault(); if (busy) return;
-      const username = $("user").value.trim(), password = $("pass").value;
-      if (!username || !password) { setMsg("msg", "请填写用户名和密码。"); return; }
-      setMsg("msg", ""); setLoginLoading(true);
-      try {
-        const j = await request("/auth/v2/signin/username", { username, password }, true);
-        const token = j.access_token || j.data?.session?.access_token;
-        if (!token) throw new Error("登录失败，请检查用户名和密码。");
-        $("pass").value = "";
-        const ctx = await rpc("member_context", {}, token);
-        goByContext(ctx, token, chosenRole);
-      } catch (err) {
-        setMsg("msg", err.message || "暂时无法完成登录，请稍后重试。");
-        $("pass").focus();
-      } finally { setLoginLoading(false); }
-    };
+    window.addEventListener("hashchange", handleRoute);
   }
 
-  document.addEventListener("DOMContentLoaded", () => {
-    $("pwToggle").replaceChildren(icon(ICONS.eye));
+  document.addEventListener("DOMContentLoaded", async () => {
     bind();
-    startWalk();
-    const style = document.createElement("style");
-    style.textContent = ".reg-select{width:100%;min-height:50px;border:1.5px solid #d6e1d8;border-radius:14px;background:#fbfdfa;padding:0 16px;font-size:15px;appearance:none}";
-    document.head.append(style);
+    syncNavAuth();
+    await restoreSession();
+    handleRoute();
+    // 已登录后，首页统计可在后台加载（仅聚合数字，不涉及个人资料明细展示）
+    if (session) ensureContentData().then(() => fillStats());
   });
 })();

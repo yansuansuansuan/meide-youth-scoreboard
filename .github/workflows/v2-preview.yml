@@ -37,10 +37,15 @@ jobs:
           set -euo pipefail
           test -f v2/index.html
           test -f v2/config.js
+          test -f v2/cloud-data.js
           test -f v2/portal.js
           test -f v2/portal.css
           test -f v2/staff.html
           test -f v2/staff.js
+          test -f v2/data/cloudbase-public.json
+          test -f v2/data/gallery.json
+          test -f v2/data/settings.json
+          test -f v2/assets/mascot.png
           test ! -f v2/demo.html
           test -f v2/member/index.html
           test -f v2/volunteer/index.html
@@ -82,7 +87,7 @@ jobs:
         run: |
           set -euo pipefail
           site="https://${TCB_ENV_ID}-1524367078.tcloudbaseapp.com"
-          for path in v2/ v2/config.js v2/portal.js v2/portal.css v2/staff.html v2/staff.js v2/member/ v2/volunteer/ v2/member-admin/ v2/assets/yaya-walk/body.png; do
+          for path in v2/ v2/config.js v2/cloud-data.js v2/portal.js v2/portal.css v2/staff.html v2/staff.js v2/data/cloudbase-public.json v2/member/ v2/volunteer/ v2/member-admin/ v2/assets/yaya-walk/body.png; do
             curl --fail --silent --show-error --retry 5 --retry-delay 3 "$site/$path" -o /dev/null
             echo "OK /$path"
           done
@@ -92,11 +97,12 @@ jobs:
           echo "OK /v2/demo.html removed (404)"
           curl --fail --silent --show-error --retry 5 --retry-delay 3 "$site/v2/" -o /tmp/v2-home.html
           grep -q '工作人员登录' /tmp/v2-home.html
+          grep -q 'authModal' /tmp/v2-home.html
+          grep -q '总积分榜' /tmp/v2-home.html
+          grep -q '成长档案' /tmp/v2-home.html
           grep -q 'assets/yaya-walk/body.png' /tmp/v2-home.html
-          grep -q '我是家长' /tmp/v2-home.html
-          grep -q '我是志愿者' /tmp/v2-home.html
-          grep -q '成长路径\|报名参与\|记录积分' /tmp/v2-home.html
-          if grep -q '欢迎回来' /tmp/v2-home.html; then echo "FAIL: stale copy"; exit 1; fi
+          grep -q '让每一次参与' /tmp/v2-home.html
+          if grep -q '欢迎回来\|viewEntry\|entryLogin\|pathScene' /tmp/v2-home.html; then echo "FAIL: stale copy"; exit 1; fi
           curl --fail --silent --show-error "$site/" -o /tmp/home-after.html
           sha256sum -c /tmp/home-before.sha
           echo "PASS: v2 preview live; production homepage unchanged"
