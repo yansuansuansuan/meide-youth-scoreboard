@@ -34,10 +34,21 @@
  function write(d){localStorage.setItem(KEY,JSON.stringify(d))}
  if(!localStorage.getItem(KEY))write(seed(init()));else read();
  function fail(m){throw new Error(m)}
- const copy=o=>JSON.parse(JSON.stringify(o)), context=t=>({parent:t===role.parent||t===role.seed,volunteer:t===role.volunteer,staff:t===role.staff});
- function family(d,token=role.parent){return d.families.find(f=>f.id===(token===role.seed?'seed-family':'registered-family'))||{parentName:'',parentContact:PHONE,children:[],registrationComplete:false,revision:0,contactLocked:true}}
+ const copy=o=>JSON.parse(JSON.stringify(o));
+ const phoneOf=x=>String(x||'').replace(/^\+86\s*/,'');
+ const validPhone=x=>/^\d{11}$/.test(x);
+ const parentToken=phone=>phone===PHONE?role.parent:'demo-parent:'+phone;
+ const tokenPhone=t=>t===role.seed?'19900000001':t===role.parent?PHONE:String(t).startsWith('demo-parent:')?String(t).slice(12):PHONE;
+ const familyId=t=>t===role.seed?'seed-family':t===role.parent?'registered-family':'registered-family:'+tokenPhone(t);
+ const isParent=t=>t===role.parent||t===role.seed||(/^demo-parent:\d{11}$/.test(t));
+ const context=t=>({parent:isParent(t),volunteer:t===role.volunteer,staff:t===role.staff});
+ function registry(d){if(!d.demoAccounts){d.demoAccounts={};if(d.registered){d.demoAccounts[PHONE]={legacy:true};d.lastDemoPhone=PHONE}write(d)}return d.demoAccounts}
+ async function passwordDigest(phone,password){const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('local-demo:'+phone+':'+password));return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')}
+ async function accountPassword(phone,account,password){if(!account)return false;if(account.legacy)return password===PASS;return account.digest===await passwordDigest(phone,password)}
+
+ function family(d,token=role.parent){return d.families.find(f=>f.id===familyId(token))||{parentName:'',parentContact:tokenPhone(token),children:[],registrationComplete:false,revision:0,contactLocked:true}}
  function children(d,token){
-  return d.families.filter(f=>token===role.staff||f.id===(token===role.seed?'seed-family':'registered-family')).flatMap(f=>f.children.map(c=>{
+  return d.families.filter(f=>token===role.staff||f.id===familyId(token)).flatMap(f=>f.children.map(c=>{
    const events=d.events.filter(e=>e.roster.some(x=>x.memberId===c.memberId));
    const ledger=events.flatMap(e=>e.entries.filter(x=>x.memberId===c.memberId&&!x.reversed));
    const req=d.requests.filter(x=>x.memberId===c.memberId), balance=ledger.reduce((a,x)=>a+x.delta,0)-req.filter(r=>r.status!=='cancelled').reduce((a,r)=>a+r.cost,0);
@@ -47,30 +58,29 @@
  async function request(path,p={},signin=false,token='') {
   let d=read();
   if(path.startsWith('/auth/')){
-   if(path==='/auth/v1/verification'){if(p.phone_number!=='+86 '+PHONE)fail('内部演示请使用手机号 '+PHONE+'，不会发送真实短信。');d.challenge=id();write(d);return {verification_id:d.challenge,is_user:d.registered}}
-   if(path==='/auth/v1/verification/verify'){if(p.verification_id!==d.challenge||p.verification_code!==CODE)fail('演示验证码不正确，请输入 '+CODE);return {verification_token:'demo-proof'}}
-   if(path==='/auth/v1/signup'||path==='/auth/v1/signin'){if(p.verification_token!=='demo-proof'||(p.phone_number||p.username)!=='+86 '+PHONE)fail('演示验证未完成');if(p.password&&p.password!==PASS)fail('演示密码请输入 '+PASS);d.registered=true;write(d);return {access_token:role.parent}}
+   const accounts=registry(d);
+   if(path==='/auth/v1/verification'){const phone=phoneOf(p.phone_number);if(!validPhone(phone))fail('请输入任意11位演示数字。');d.challenge={id:id(),phone,verified:false};write(d);return {verification_id:d.challenge.id,is_user:!!accounts[phone]}}
+   if(path==='/auth/v1/verification/verify'){if(p.verification_id!==d.challenge?.id||p.verification_code!==CODE)fail('演示验证码不正确，请输入 '+CODE);d.challenge.verified=true;write(d);return {verification_token:'demo-proof:'+d.challenge.id}}
+   if(path==='/auth/v1/signup'||path==='/auth/v1/signin'){const phone=phoneOf(p.phone_number||p.username);if(!validPhone(phone)||!d.challenge?.verified||phone!==d.challenge.phone||p.verification_token!=='demo-proof:'+d.challenge.id)fail('演示验证未完成');if(path.endsWith('/signup')&&!accounts[phone]){const password=String(p.password||PASS);if(password.length<8||password.length>32)fail('演示密码请输入8–32位字符');accounts[phone]={digest:await passwordDigest(phone,password)}}else if(!accounts[phone])fail('请先注册演示家庭。');d.registered=true;d.lastDemoPhone=phone;d.challenge=null;write(d);return {access_token:parentToken(phone)}}
    if(path==='/auth/v2/signin/username'){
-    if(p.password!==PASS)fail('请使用提供的演示密码 '+PASS);
-    if(![PHONE,'+86 '+PHONE].includes(p.username))fail('请使用统一演示账号 '+PHONE);
-    const route=location.pathname;
+    const phone=phoneOf(p.username),route=location.pathname;
     const which=p.demoRole || (route.includes('/member-admin')||route.includes('/staff')?'staff':route.includes('/volunteer')?'volunteer':'family');
-    const t=which==='staff'?role.staff:which==='volunteer'?role.volunteer:role.parent;
-    if(t===role.parent&&!d.registered)fail('请先使用统一演示手机号注册家庭档案。');return {access_token:t};
+    if(which==='staff'||which==='volunteer'){if(phone!==PHONE||p.password!==PASS)fail('请使用统一演示工作人员账号 '+PHONE+' 和演示密码 '+PASS);return {access_token:which==='staff'?role.staff:role.volunteer}}
+    if(!validPhone(phone)||!await accountPassword(phone,accounts[phone],String(p.password||'')))fail('演示账号或密码不正确，请先注册该演示手机号。');d.lastDemoPhone=phone;write(d);return {access_token:parentToken(phone)};
    }fail('演示不支持此认证操作。')
   }
-  if(!Object.values(role).includes(token))fail('请先使用演示账号登录。');
+  if(!Object.values(role).includes(token)&&!(isParent(token)&&registry(d)[tokenPhone(token)]))fail('请先使用演示账号登录。');
   const name=path.split('/').pop(),ctx=context(token);
   if(name==='member_context')return ctx;
   if(name==='member_get_own'){if(!ctx.parent)fail('仅演示家长可访问自己的档案。');return copy(family(d,token))}
   if(name==='member_save_own'){
-   if(!ctx.parent)fail('无权修改家庭档案');if(token!==role.seed&&!d.registered)fail('请先注册演示账号');
+   if(!ctx.parent)fail('无权修改家庭档案');if(token!==role.seed&&!registry(d)[tokenPhone(token)])fail('请先注册演示账号');
    let f=family(d,token);
    // Only fictitious test information is retained locally. No network calls.
-   f={...f,id:token===role.seed?'seed-family':'registered-family',parentName:p.p_parent_name||'演示家长',parentContact:token===role.seed?'19900000001':PHONE,contactLocked:true,source:p.p_source||f.source||'activity',registeredDate:today(),registrationComplete:true,revision:(f.revision||0)+1,interests:p.p_interests||[],psychologyInterest:p.p_psychology_interest,supportTopic:p.p_support_topic,supportFormat:p.p_support_format,children:(p.p_children||[]).map(c=>({...c,memberId:c.memberId||id(),memberCode:c.memberId?f.children?.find(x=>x.memberId===c.memberId)?.memberCode||memberCode():memberCode()}))};
+   f={...f,id:familyId(token),parentName:p.p_parent_name||'演示家长',parentContact:tokenPhone(token),contactLocked:true,source:p.p_source||f.source||'activity',registeredDate:today(),registrationComplete:true,revision:(f.revision||0)+1,interests:p.p_interests||[],psychologyInterest:p.p_psychology_interest,supportTopic:p.p_support_topic,supportFormat:p.p_support_format,children:(p.p_children||[]).map(c=>({...c,memberId:c.memberId||id(),memberCode:c.memberId?f.children?.find(x=>x.memberId===c.memberId)?.memberCode||memberCode():memberCode()}))};
    if(!f.children.length)fail('请填写一个演示孩子');d.families=d.families.filter(x=>x.id!==f.id);d.families.push(f);write(d);return copy(f)
   }
-  if(name==='member_enable_parent'){if(!ctx.staff)fail('无管理权限');if(p.p_username!==PHONE)fail('只可使用演示手机号');d.registered=true;write(d);return {}}
+  if(name==='member_enable_parent'){if(!ctx.staff)fail('无管理权限');const phone=phoneOf(p.p_username);if(!validPhone(phone))fail('请输入11位演示手机号');const accounts=registry(d);if(!accounts[phone])accounts[phone]={legacy:true};d.registered=true;d.lastDemoPhone=phone;write(d);return {}}
   if(name==='member_request_activation')return {code:'P-00000000000000000000000000000001'};
   if(name!=='member_work')fail('演示暂不支持此操作');
   const a=p.p_action,q=p.p_data||{},e=d.events.find(x=>x.id===q.eventId),c=e?.roster.find(r=>r.memberId===q.memberId);
@@ -110,12 +120,13 @@
   if(which==='reset'){if(!confirm('清除此浏览器的全部演示数据，包括刚注册的家庭及演示签到记录？'))return;localStorage.removeItem(KEY);clearDemoSession();location.href='/demo/start.html';return}
   clearDemoSession();
   if(which==='home'){location.href='/demo/start.html';return}
-  if(which==='register'){location.href='/demo/start.html?register=1#/home';return}
-  const mapping={newparent:[role.parent,'family','/demo/member/start.html'],seed:[role.seed,'family','/demo/member/start.html'],volunteer:[role.volunteer,'volunteer','/demo/volunteer/start.html'],staff:[role.staff,'staff','/demo/member-admin/start.html']};
-  const item=mapping[which];if(!item)return;
-  if(which==='newparent'&&!read().registered){location.href='/demo/start.html?register=1#/home';return}
+  if(which==='register'){location.href='/demo/ai-start.html?register=1#/home';return}
+  const d=read(),accounts=registry(d),lastPhone=d.lastDemoPhone||Object.keys(accounts).at(-1)||PHONE;const requestedPhone=which.startsWith('alias:')?which.slice(6):lastPhone;
+  const mapping={newparent:[parentToken(requestedPhone),'family','/demo/member/start.html'],seed:[role.seed,'family','/demo/member/start.html'],volunteer:[role.volunteer,'volunteer','/demo/volunteer/start.html'],staff:[role.staff,'staff','/demo/member-admin/start.html']};
+  const item=which.startsWith('alias:')&&accounts[requestedPhone]?mapping.newparent:mapping[which];if(!item)return;
+  if(which==='newparent'&&!accounts[requestedPhone]){location.href='/demo/ai-start.html?register=1#/home';return}
   const [token,key,path]=item;
-  sessionStorage.setItem('md-demo-session',JSON.stringify({token,ctx:context(token),username:which==='seed'?'19900000001':PHONE}));
+  sessionStorage.setItem('md-demo-session',JSON.stringify({token,ctx:context(token),username:isParent(token)?tokenPhone(token):PHONE}));
   sessionStorage.setItem('md-demo-member:'+key,token);
   location.href=path
  }
@@ -128,9 +139,9 @@
   const title=document.createElement('strong');title.textContent='内部演示 · 仅虚构资料';
   const label=document.createElement('label');label.style.cssText='display:flex;align-items:center;gap:6px;font-weight:600';label.textContent='演示账号';
   const select=document.createElement('select');select.setAttribute('aria-label','选择演示账号');select.style.cssText='border:1px solid #cdbc7f;background:#fff;border-radius:8px;padding:7px;color:#3f412a;font:14px system-ui;max-width:72vw';
-  const d=read(),token=sessionStorage.getItem('md-demo-member:family')||sessionStorage.getItem('md-demo-member:volunteer')||sessionStorage.getItem('md-demo-member:staff');
-  const which=token===role.seed?'seed':token===role.parent?'newparent':token===role.volunteer?'volunteer':token===role.staff?'staff':new URLSearchParams(location.search).has('register')?'register':'home';
-  for(const [value,name] of [['home','首页（未登录）'],['register',d.registered?'注册入口（已注册；可先重置）':'新家庭 · 注册演示'],['newparent',d.registered?'刚注册的家庭 · 继续演示':'刚注册的家庭 · 尚未注册'],['seed','已有档案的家庭 · 演示小芽'],['volunteer','志愿者 · 现场签到'],['staff','工作人员 · 管理后台']]){const op=document.createElement('option');op.value=value;op.textContent=name;if(value==='newparent'&&!d.registered)op.disabled=true;select.append(op)}
+  const d=read(),accounts=registry(d),token=sessionStorage.getItem('md-demo-member:family')||sessionStorage.getItem('md-demo-member:volunteer')||sessionStorage.getItem('md-demo-member:staff');
+  const which=token===role.seed?'seed':isParent(token)?(tokenPhone(token)===(d.lastDemoPhone||PHONE)?'newparent':'alias:'+tokenPhone(token)):token===role.volunteer?'volunteer':token===role.staff?'staff':new URLSearchParams(location.search).has('register')?'register':'home';
+  for(const [value,name] of [['home','首页（未登录）'],['register','新家庭 · 注册演示'],['newparent',Object.keys(accounts).length?'刚注册的家庭 · 继续演示':'刚注册的家庭 · 尚未注册'],...Object.keys(accounts).filter(phone=>phone!==(d.lastDemoPhone||PHONE)).map(phone=>['alias:'+phone,'其他已注册演示家庭 · 尾号'+phone.slice(-4)]),['seed','已有档案的家庭 · 演示小芽'],['volunteer','志愿者 · 现场签到'],['staff','工作人员 · 管理后台']]){const op=document.createElement('option');op.value=value;op.textContent=name;if(value==='newparent'&&!Object.keys(accounts).length)op.disabled=true;select.append(op)}
   select.value=which;select.onchange=()=>switchAccount(select.value);label.append(select);
   const reset=document.createElement('button');reset.type='button';reset.textContent='重置演示数据';reset.style.cssText='font:inherit;border:0;background:none;text-decoration:underline;color:inherit;cursor:pointer;padding:6px';reset.onclick=()=>switchAccount('reset');
   const note=document.createElement('span');note.textContent='不发送真实短信 · 不连接正式库';note.style.cssText='font-size:12px;opacity:.8;white-space:nowrap';
