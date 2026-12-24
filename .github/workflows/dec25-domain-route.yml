@@ -1,0 +1,86 @@
+name: Confirm isolated demo domain route
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: [".github/workflows/dec25-domain-route.yml"]
+permissions:
+  contents: read
+jobs:
+  route:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "20"
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Confirm only new demo route
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error "https://${TCB_ENV_ID}-1524367078.tcloudbaseapp.com/demo/" | grep -q '内部演示'
+          if curl --silent --fail "https://wuhanmeide.com/demo/" | grep -q '内部演示'; then
+            echo 'Demo route is already live; no changes needed'
+          else
+            printf 'y\n' | npx --no-install tcb gateway route add -e "$TCB_ENV_ID" -d wuhanmeide.com --path /demo --target hosting:staticstore --static-path /demo
+          fi
+          npx --no-install tcb gateway route list -e "$TCB_ENV_ID" -d wuhanmeide.com --path /demo --json
+      - name: Verify official domain
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 12); do
+            if curl --fail --silent "https://wuhanmeide.com/demo/?verify=$i" | grep -q '内部演示'; then break; fi
+            sleep 5
+          done
+          for path in demo/ demo/demo-api.js demo/member/ demo/volunteer/ demo/member-admin/ demo/staff.html stars/; do
+            curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 5 "https://wuhanmeide.com/$path" -o /dev/null
+            echo "OK /$path"
+          done
+          curl --fail --silent --show-error "https://wuhanmeide.com/demo/" | grep -q '内部演示'
+  fix-existing-role-config:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "20"
+      - name: Fetch actual shared V2 config and validate exact original
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/meide-v2-role-fix
+          curl --fail --silent --show-error "https://${TCB_ENV_ID}-1524367078.tcloudbaseapp.com/v2/config.js?verify=${GITHUB_RUN_ID}" -o /tmp/meide-v2-role-fix/config.original.js
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          p=Path('/tmp/meide-v2-role-fix/config.original.js')
+          b=p.read_bytes()
+          if hashlib.sha256(b).hexdigest() != '3422aa4814eb694d5f7feb14049b7d9088733581eb0ad9a0df8927dbd4d1a70e':
+              print('Actual configuration changed since the verified original; no production write.')
+              Path('/tmp/meide-v2-role-fix/skip').touch()
+          else:
+              old=b'const FAMILY_SMS_ENABLED = false;'
+              assert b.count(old)==1
+              Path('/tmp/meide-v2-role-fix/config.js').write_bytes(b.replace(old,b'globalThis.FAMILY_SMS_ENABLED = false;'))
+          PY
+      - name: Upload only the previously reviewed one-line fix
+        run: |
+          set -euo pipefail
+          if test -f /tmp/meide-v2-role-fix/skip; then exit 0; fi
+          node --check /tmp/meide-v2-role-fix/config.js
+          npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+          npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+          npx --no-install tcb hosting deploy /tmp/meide-v2-role-fix/config.js v2/config.js -e "$TCB_ENV_ID"
+          for i in $(seq 1 12); do
+            if curl --fail --silent "https://${TCB_ENV_ID}-1524367078.tcloudbaseapp.com/v2/config.js?check=$i" | grep -q 'globalThis.FAMILY_SMS_ENABLED = false;'; then echo "Verified existing V2 one-line fix"; exit 0; fi
+            sleep 5
+          done
+          exit 1
