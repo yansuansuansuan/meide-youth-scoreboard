@@ -35,7 +35,7 @@ function photoPrivacy(c,acts){
     # Growth report: same shared event details + child-specific observation and actual per-event gains.
     s=s.replace("function radar(reports){","function radar(reports,base=50){")
     s=s.replace("reports.reduce((a,r)=>a+Number(r.scores?.[k]||0),50)","reports.reduce((a,r)=>a+Number(r.scores?.[k]||0),base)")
-    s=s.replace("const scale=Math.max(100,Math.ceil(Math.max(...scores)/50)*50);","const scale=base?Math.max(100,Math.ceil(Math.max(...scores)/50)*50):Math.max(10,Math.ceil(Math.max(...scores)/5)*5);")
+    s=s.replace("const scale=Math.max(100,Math.ceil(Math.max(...scores)/50)*50);","const scale=base?Math.max(100,Math.ceil(Math.max(...scores)/50)*50):5;")
     s=s.replace("radar(reports).svg,hint('这里记录孩子在活动中的表现变化，不用于排名。'),","radar(reports).svg,")
     start=s.index('function reportView(r){');end=s.index('function parentActivities(c,d){',start)
     s=s[:start]+"""const demoEventDetails={
@@ -46,9 +46,9 @@ function photoPrivacy(c,acts){
 };
 function reportView(r){
   const details=demoEventDetails[r.title]||{};
-  const objective=r.objective||details.objective||'活动目标暂未填写。';
+  const objective=r.objective||details.objective||'活动目的暂未填写。';
   const content=r.content||details.content||r.summary||'活动内容暂未填写。';
-  sheet(r.title,hint(r.date),compact(sub('活动目标'),text(objective)),compact(sub('活动内容'),text(content)),
+  sheet(r.title,hint(r.date),compact(sub('活动目的'),text(objective)),compact(sub('活动内容'),text(content)),
     h('本次六项成长表现'),radar([r],0).svg,
     list(ratingDimensions.map(([k,l])=>row(l,'',r.scores?.[k]!=null?'+'+r.scores[k]:'未观察'))),
     h('孩子的成长故事'),text(r.comment||'本次个人观察暂未填写。'),
