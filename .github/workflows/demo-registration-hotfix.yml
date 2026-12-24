@@ -31,6 +31,8 @@ jobs:
           for p in demo/demo-api-single.js demo/portal-single.js; do
             npx --no-install tcb hosting deploy "$p" "$p" -e "$TCB_ENV_ID"
           done
+      - name: Purge only isolated demo registration assets
+        run: npx --no-install tcb gateway cache purge https://wuhanmeide.com/demo/ai-start.html https://wuhanmeide.com/demo/start.html https://wuhanmeide.com/demo/portal-single.js https://wuhanmeide.com/demo/demo-api-single.js -d wuhanmeide.com -e "$TCB_ENV_ID" -t url -y
       - name: Verify current published auth scripts
         run: |
           set -euo pipefail
