@@ -68,5 +68,6 @@ function reportView(r){
     s=s.replace("请输入11位中国大陆手机号。","请输入任意11位演示数字。")
     s=s.replace("11 位中国大陆手机号","任意11位演示数字")
     s=s.replace("验证码已发送，请查收短信。","001122 为演示验证码，不发送真实短信，不进入正式数据库。")
+    s=s.replace('demo-api-single.js','demo-api-single-v3.js')
     p.write_text(s,encoding='utf-8')
     print('Patched',p)
