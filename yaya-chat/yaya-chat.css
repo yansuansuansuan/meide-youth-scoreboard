@@ -1,0 +1,73 @@
+.yaya-bubble{position:absolute;z-index:4;top:auto;bottom:4%;left:auto;right:1%;background:transparent;padding:0;cursor:pointer;transition:transform .18s ease;animation:floatY 5.6s ease-in-out infinite;white-space:nowrap}
+
+.yaya-bubble button{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer}
+.yaya-bubble:hover{transform:translateY(-3px);box-shadow:0 18px 34px -14px #2c5c3a88}
+.yaya-bubble .x{position:absolute;top:50%;transform:translateY(-50%);right:9px;font-size:14px;color:#a9c4a9;padding:3px;line-height:1}
+.yaya-bubble.hide{display:none}
+.yaya-deco{position:absolute;z-index:1;pointer-events:none}
+.deco-spark{width:16px;height:16px;background:#f4c95d;clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%);animation:floatY 4.6s ease-in-out infinite}
+.deco-leaf{width:15px;height:15px;background:#8fce7e;border-radius:0 60% 0 60%;animation:leafSway 3.4s ease-in-out infinite}
+.deco-dot{width:9px;height:9px;border-radius:50%;background:#f2a7a0;animation:floatY 5.4s ease-in-out infinite}
+.deco-ring{width:13px;height:13px;border-radius:50%;border:3px solid #a8d8b9;animation:floatY 6s ease-in-out infinite}
+
+.dock{position:fixed;right:18px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:65;display:flex;flex-direction:column;align-items:flex-end;opacity:0;pointer-events:none;transform:translateY(12px);transition:opacity .3s,transform .3s}
+.dock.show{opacity:1;pointer-events:auto;transform:none}
+.dock .yaya-bubble{position:relative;top:auto;right:auto;font-size:13.5px;padding:9px 30px 9px 13px;margin-bottom:8px}
+.dock 
+.dock-rig{width:76px;height:76px;position:relative;cursor:pointer;background:none;border:0;padding:0;filter:drop-shadow(0 10px 14px #62843d30)}
+.dock-rig .part{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.dock-rig .body{transform-origin:50% 92%}
+.yaya-hero,.mini-yaya{transform-origin:50% 92%;animation:heroBreath 4.4s ease-in-out infinite}
+.dock-rig .leaf{transform-origin:50% 19%;animation:leafSway 3s ease-in-out infinite}
+.dock-rig .eyes{transform-origin:50% 47%;animation:eyeBlink 5.4s ease-in-out infinite}
+.chat{position:fixed;right:22px;bottom:calc(20px + env(safe-area-inset-bottom));z-index:70;width:380px;max-width:calc(100vw - 32px);height:min(560px,calc(100dvh - 110px));background:#fff;border-radius:24px;box-shadow:0 24px 60px #23402a47;display:flex;flex-direction:column;overflow:hidden;opacity:0;pointer-events:none;transform:translateY(16px) scale(.98);transition:opacity .25s,transform .25s}
+.chat.open{opacity:1;pointer-events:auto;transform:none}
+.chat-head{display:flex;align-items:center;gap:12px;padding:14px 16px;background:linear-gradient(135deg,#1c6f47,#124e38);color:#fff}
+.chat-head .avatar{width:42px;height:42px;border-radius:50%;background:#fff;position:relative;flex:none;overflow:hidden}
+.chat-head .avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.chat-head .t{font-weight:700;font-size:16px}
+.chat-head .s{font-size:12px;opacity:.85;margin-top:2px}
+.chat-close{margin-left:auto;font-size:22px;color:#fff;background:none;border:0;padding:6px 10px;line-height:1;cursor:pointer}
+.msgs{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px;background:#f7faf3}
+.msg{max-width:82%;padding:10px 14px;border-radius:16px;font-size:14.5px;line-height:1.6}
+.msg.yaya{background:#fff;border:1px solid #e5eee2;border-bottom-left-radius:6px;align-self:flex-start;color:var(--ink)}
+.msg.me{background:var(--green);color:#fff;border-bottom-right-radius:6px;align-self:flex-end}
+.msg.typing{color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px 2px;background:#f7faf3}
+.chip{border:1.5px solid #cfe0cc;background:#fff;color:var(--forest);border-radius:999px;padding:7px 14px;font-size:13.5px;font-weight:620;cursor:pointer}
+.chip:hover{border-color:var(--green-2)}
+.chat-form{display:flex;gap:10px;padding:12px 14px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:#fff}
+.chat-form input{flex:1;border:1.5px solid var(--line);border-radius:999px;padding:11px 16px;font-size:15px;min-width:0;font-family:inherit}
+.chat-form input:focus{outline:none;border-color:var(--green-2)}
+.chat-send{border:0;background:linear-gradient(135deg,#1c6f47,#124e38);color:#fff;border-radius:999px;padding:0 20px;font-weight:700;cursor:pointer}
+@media(max-width:640px){
+  .yaya-bubble{font-size:13px;top:auto;bottom:3%;left:auto;right:2%;padding:9px 30px 9px 13px}
+  .chat{left:0;right:0;bottom:0;width:100%;max-width:none;height:min(80dvh,640px);border-radius:24px 24px 0 0}
+  .dock{right:12px}
+  .dock-rig{width:62px;height:62px}
+}
+
+.dock .yaya-bubble{padding:0;margin:0 0 4px;box-shadow:none}
+.yaya-bubble:hover{box-shadow:none}
+.yaya-hero[data-open-chat]{cursor:pointer}
+.yaya-hero[data-open-chat]:focus-visible{outline-offset:6px;border-radius:22px}
+.chat-head .s{font-size:13px}
+.chat-form input{font-size:16px!important}
+.chat-send:disabled,.chip:disabled{opacity:.5;pointer-events:none}
+.chat .msg{white-space:pre-wrap;overflow-wrap:anywhere}
+.chat .msg a{color:var(--green);text-decoration:underline}
+.chat .msg{font-size:15px;line-height:1.65}
+.chat .chip{font-size:13px;min-height:37px}
+body .journey{border:0;box-shadow:none}
+html body .yaya-hero{animation:meideYayaFloat 4.4s ease-in-out infinite!important}
+html body .yaya-hero .part.body{animation:none!important;transform:none!important}
+@keyframes meideYayaFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@media(max-width:768px){
+ .yaya-bubble{padding:0!important;bottom:4%!important;right:7%!important}
+ .dock{right:12px;bottom:calc(12px + env(safe-area-inset-bottom))}
+ .dock .yaya-bubble{position:relative;bottom:auto!important;right:auto!important}
+ .chat{left:0;right:0;bottom:var(--keyboard-bottom,0px);width:100%;max-width:none;height:min(75dvh,620px);border-radius:24px 24px 0 0}
+ .chat-form{padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
+ .chat-send{min-width:60px;padding:0 13px}
+}
+@media(prefers-reduced-motion:reduce){.yaya-hero,.yaya-bubble,.yaya-deco,.dock-rig .part{animation:none!important}}
