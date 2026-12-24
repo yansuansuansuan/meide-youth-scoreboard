@@ -1,0 +1,89 @@
+name: Deploy Yaya chat isolated pilot
+on:
+  push:
+    branches: [dot/yaya-chat-20261224]
+    paths: ['.github/workflows/yaya-chat-pilot.yml']
+permissions:
+  contents: read
+concurrency:
+  group: meide-yaya-chat-pilot
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      DOMAIN: https://wuhanmeide.com
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Build on verified official app, without private snapshots
+        run: |
+          set -euo pipefail
+          mkdir -p yaya-preview
+          for p in index.html portal.css portal.js config.js cloud-data.js staff.html staff.js unify.css member/index.html volunteer/index.html member-admin/index.html assets/mascot.png assets/yaya-walk/body.png assets/yaya-walk/eyes.png assets/yaya-walk/leaf.png yaya-login-v16.js meide-rounded-ui.woff meide-little-sprout.woff data/settings.json; do
+            mkdir -p "yaya-preview/$(dirname "$p")"
+            curl -fsS --retry 3 "$DOMAIN/$p" -o "yaya-preview/$p"
+          done
+          printf '[]\n' > yaya-preview/data/gallery.json
+          cp yaya-chat/yaya-chat.{css,js} yaya-preview/
+          python - <<'PY'
+          from pathlib import Path
+          f=Path('yaya-preview/index.html')
+          s=f.read_text()
+          assert 'yaya-login-v16.js' in s and 'portal.js' in s and 'authModal' in s
+          s=s.replace('</head>','<link rel="stylesheet" href="yaya-chat.css"></head>')
+          s=s.replace('</body>','<script src="yaya-chat.js"></script></body>')
+          f.write_text(s)
+          assert 'rankingToken()' in Path('yaya-preview/cloud-data.js').read_text()
+          PY
+          node --check yaya-preview/yaya-chat.js
+          node --check yaya-chat/functions/yaya-chat-api/index.js
+          chmod +x yaya-chat/functions/yaya-chat-api/scf_bootstrap
+      - name: Authenticate to existing environment
+        run: |
+          npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+          npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$ENV_ID" --json
+      - name: Deploy narrow quota reservation RPC
+        run: |
+          set -euo pipefail
+          npx --no-install tcb db execute --sql "$(cat yaya-chat/reserve.sql)" --json > /tmp/yaya-db-result.json
+          echo "Quota table and authenticated RPC installed; no member records changed."
+      - name: Deploy isolated chat backend; credential configured separately
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os,json
+          from pathlib import Path
+          Path('yaya-chat/cloudbaserc.local.json').write_text(json.dumps({"envId":os.environ["ENV_ID"],"region":"ap-shanghai","functionRoot":"functions","functions":[{"name":"yaya-chat-api","timeout":20,"memorySize":128,"runtime":"Nodejs20.19","handler":"index.main"}]}))
+          PY
+          cd yaya-chat
+          npx --no-install tcb --config-file cloudbaserc.local.json fn deploy yaya-chat-api --httpFn --force --install-dependency false
+      - name: Publish only pilot directory and add new paths
+        run: |
+          set -euo pipefail
+          npx --no-install tcb hosting deploy yaya-preview yaya-preview -e "$ENV_ID"
+          if [ "$(curl -sS -o /dev/null -w '%{http_code}' "$DOMAIN/yaya-preview/")" = 404 ]; then
+            printf 'y\n' | npx --no-install tcb gateway route add -e "$ENV_ID" -d wuhanmeide.com --path /yaya-preview --target hosting:staticstore --static-path /yaya-preview
+          fi
+          if [ "$(curl -sS -o /dev/null -w '%{http_code}' "$DOMAIN/yaya-chat-api")" = 404 ]; then
+            printf 'y\n' | npx --no-install tcb gateway route add -e "$ENV_ID" -d wuhanmeide.com --path /yaya-chat-api --target 'function:yaya-chat-api:$DEFAULT' --path-transmission
+          fi
+      - name: Verify static pilot, unauthed guard, and original demo
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 5 "$DOMAIN/yaya-preview/" -o /tmp/yaya-index.html
+          grep -q yaya-chat.js /tmp/yaya-index.html
+          curl -fsS "$DOMAIN/yaya-preview/yaya-chat.js" -o /dev/null
+          curl -fsS "$DOMAIN/yaya-preview/meide-rounded-ui.woff" -o /dev/null
+          code=$(curl -sS -o /tmp/blocked.json -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"message":"你好"}' "$DOMAIN/yaya-chat-api")
+          test "$code" = 401
+          curl -fsS "$DOMAIN/demo/start.html" -o /dev/null
+          curl -fsS "$DOMAIN/stars/" -o /dev/null
+          echo 'Preview and auth boundary verified; no production UI changes.'
