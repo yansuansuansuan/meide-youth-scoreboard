@@ -1,0 +1,72 @@
+name: Add discreet footer entries to official Meide home
+on:
+  push:
+    branches: [dot/yaya-chat-20261224]
+    paths: ['.github/workflows/meide-footer-20261224.yml']
+permissions:
+  contents: read
+concurrency:
+  group: meide-official-footer
+  cancel-in-progress: false
+jobs:
+  footer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      DOMAIN: https://wuhanmeide.com
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Read current formal homepage and verify independently routed demo
+        run: |
+          set -euo pipefail
+          mkdir -p footer-patch
+          curl -fsS "$DOMAIN/index.html" -o /tmp/meide-before.html
+          curl -fsS "$DOMAIN/v2/volunteer/" -o /tmp/volunteer.html
+          for i in $(seq 1 12); do
+            if curl -fsS --max-time 10 "$DOMAIN/demo/ai-start.html?footer=$GITHUB_RUN_ID-$i" -o /tmp/demo.html && grep -q "yaya-chat-demo-v2.js" /tmp/demo.html; then break; fi
+            sleep 3
+          done
+          curl -fsS "$DOMAIN/yaya-chat.js" -o /tmp/official-yaya.js
+          grep -q "yaya-chat-api" /tmp/official-yaya.js
+          grep -q '内部演示' /tmp/demo.html
+          grep -q 'yaya-chat-demo-v2.js' /tmp/demo.html
+          python - <<'PY'
+          from pathlib import Path
+          s=Path('/tmp/meide-before.html').read_text()
+          assert '工作人员登录' in s and 'authModal' in s and '鄂ICP备2026078986号-1' in s
+          old='<a class="staff-entry" href="staff.html">工作人员登录</a>'
+          assert s.count(old)==1
+          new='<a class="staff-entry" href="/v2/staff.html">工作人员登录</a><span class="sep">·</span><a class="staff-entry" href="/v2/volunteer/">志愿者登录</a><span class="sep">·</span><a class="staff-entry" href="/demo/ai-start.html">内部演示</a>'
+          s=s.replace(old,new)
+          if 'yaya-chat.css' not in s: s=s.replace('</head>','<link rel="stylesheet" href="/yaya-chat.css"></head>')
+          if 'yaya-chat.js' not in s: s=s.replace('</body>','<script src="/yaya-chat.js"></script></body>')
+          Path('footer-patch/index.html').write_text(s)
+          # Preserve existing approved structure, login gate and font.
+          assert 'yaya-login-v16.js' in s and 'portal.js' in s and 'authModal' in s
+          PY
+      - run: |
+          npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+          npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$ENV_ID" --json
+      - name: Upload only official index to existing static directory
+        run: |
+          npx --no-install tcb hosting deploy footer-patch/index.html domain-main-v2/index.html -e "$ENV_ID"
+      - name: Verify served footer and unaffected services
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 18); do
+            curl -fsS --max-time 12 "$DOMAIN/index.html?footer=$GITHUB_RUN_ID-$i" -o /tmp/meide-footer-actual.html || true
+            if grep -q 'href="/demo/ai-start.html"' /tmp/meide-footer-actual.html && grep -q 'href="/v2/volunteer/"' /tmp/meide-footer-actual.html; then break; fi
+            sleep 3
+          done
+          grep -q 'href="/demo/ai-start.html"' /tmp/meide-footer-actual.html
+          grep -q 'href="/v2/volunteer/"' /tmp/meide-footer-actual.html
+          grep -q yaya-chat.js /tmp/meide-footer-actual.html
+          curl -fsS "$DOMAIN/stars/" -o /dev/null
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"message":"您好"}' "$DOMAIN/yaya-chat-api")" = 401
