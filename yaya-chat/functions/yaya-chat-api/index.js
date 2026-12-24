@@ -10,14 +10,16 @@ async function rpc(name,body,token){const r=await fetch(GW+'/v1/rdb/rest/rpc/'+n
 async function run(req,res){
   if(req.method!=='POST')return json(res,405,{error:'POST only'});
   const origin=req.headers.origin;if(origin&&origin!=='https://wuhanmeide.com')return json(res,403,{error:'origin'});
-  const auth=String(req.headers.authorization||'');if(!/^Bearer [A-Za-z0-9._~-]{20,4096}$/.test(auth))return json(res,401,{error:'请登录'});
-  if(!process.env.TOKENHUB_API_KEY)return json(res,503,{error:'服务暂未开启'});
+  const auth=String(req.headers.authorization||'');
   let payload='';for await(const c of req){payload+=c;if(Buffer.byteLength(payload)>1600){return json(res,413,{error:'消息过长'})}}
-  let m;try{m=JSON.parse(payload)?.message}catch{return json(res,400,{error:'消息无效'})}
+  let m,demo;try{const j=JSON.parse(payload);m=j?.message;demo=j?.demo===true}catch{return json(res,400,{error:'消息无效'})}
+  if(!demo&&!/^Bearer [A-Za-z0-9._~-]{20,4096}$/.test(auth))return json(res,401,{error:'请登录'});
+  if(demo&&(origin!=='https://wuhanmeide.com'||Date.now()>=Date.parse('2026-12-26T00:00:00+08:00')))return json(res,403,{error:'演示已结束'});
   if(typeof m!=='string'||!m.trim()||Array.from(m).length>200)return json(res,400,{error:'请使用200字以内的消息'});
+  if(!process.env.TOKENHUB_API_KEY)return json(res,503,{error:'服务暂未开启'});
   m=m.trim();
   if(/[0-9]{7,}|\b\S+@\S+\b/.test(m))return json(res,400,{error:'请勿输入个人隐私'});
-  let reservation;try{reservation=await rpc('md_yaya_reserve',{},auth.slice(7))}catch{return json(res,401,{error:'请重新登录'})}
+  let reservation;try{if(demo){const pub=require('./demo-public-config.json').publishable;reservation=await rpc('md_yaya_demo_reserve',{},pub)}else reservation=await rpc('md_yaya_reserve',{},auth.slice(7))}catch{return json(res,demo?503:401,{error:demo?'演示服务暂不可用':'请重新登录'})}
   if(reservation!==true)return json(res,429,{error:'聊天次数已达上限'});
   if(Object.hasOwn(fixed,m))return json(res,200,{reply:fixed[m],source:'faq'});
   // Local narrow scope: reject obviously unrelated or adversarial requests, no model call.
