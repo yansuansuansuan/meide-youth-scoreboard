@@ -1,0 +1,68 @@
+name: Show own approved activity photos directly
+on:
+  push:
+    branches: [dot/yaya-chat-20261224]
+    paths: ['.github/workflows/member-photo-display.yml']
+permissions:
+  contents: read
+concurrency:
+  group: meide-member-photo-display
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      DOMAIN: https://wuhanmeide.com
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Patch exact latest member page and test direct display
+        run: |
+          set -euo pipefail
+          mkdir -p photo-patch
+          curl -fsS --retry 3 "$DOMAIN/v2/member/?photo=$GITHUB_RUN_ID" -o photo-patch/member.html
+          python yaya-chat/photos/patch.py photo-patch/member.html
+          node yaya-chat/photos/test.cjs photo-patch/member.html
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          s=Path('photo-patch/member.html').read_text()
+          for i,m in enumerate(re.finditer(r'<script\b[^>]*>(.*?)</script>',s,re.S)):
+              if m.group(1).strip(): Path('/tmp/member-script-%d.js'%i).write_text(m.group(1))
+          PY
+          for f in /tmp/member-script-*.js; do node --check "$f"; done
+          grep -q family-direct-album-20261224 photo-patch/member.html
+      - name: Authenticate to existing CloudBase environment
+        run: |
+          npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+          npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$ENV_ID" --json
+      - name: Publish only member HTML; no database or upload policy change
+        run: |
+          npx --no-install tcb hosting deploy photo-patch/member.html domain-main-v2/member/index.html -e "$ENV_ID"
+      - name: Submit targeted cache purge
+        run: |
+          npx --no-install tcb gateway cache purge "$DOMAIN/member/" "$DOMAIN/member/index.html" "$DOMAIN/v2/member/" "$DOMAIN/v2/member/index.html" -d wuhanmeide.com -e "$ENV_ID" -t url -y
+      - name: Verify both live formal routes and unchanged other pages
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 15); do
+            curl -fsS --max-time 12 "$DOMAIN/member/" -o /tmp/member-root.html || true
+            curl -fsS --max-time 12 "$DOMAIN/v2/member/" -o /tmp/member-v2.html || true
+            if grep -q family-direct-album-20261224 /tmp/member-root.html && grep -q family-direct-album-20261224 /tmp/member-v2.html; then break; fi
+            sleep 3
+          done
+          for f in /tmp/member-root.html /tmp/member-v2.html; do
+            grep -q family-direct-album-20261224 "$f"
+            ! grep -q '允许接收本场照片' "$f"
+            node yaya-chat/photos/test.cjs "$f"
+          done
+          curl -fsS "$DOMAIN/" | grep -q '内部演示'
+          curl -fsS "$DOMAIN/demo/ai-start.html" -o /dev/null
+          curl -fsS "$DOMAIN/stars/" -o /dev/null
