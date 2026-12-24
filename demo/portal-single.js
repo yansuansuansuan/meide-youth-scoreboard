@@ -611,7 +611,7 @@
       pwToggle.replaceChildren(icon(ICONS.eye));
       pwToggle.onclick = () => { const show = fields.pass.input.type === "password"; fields.pass.input.type = show ? "text" : "password"; pwToggle.replaceChildren(icon(show ? ICONS.eyeOff : ICONS.eye)); };
       const passWrap = el("div", "field", el("label", "", "设置密码"), el("div", "input-wrap", fields.pass.input, pwToggle));
-      stage.append(el("h3", "", "手机号注册"), fields.phone.wrap, otpWrap, passWrap);
+      stage.append(el("h3", "", "手机号注册"), fields.phone.wrap, otpWrap, el("p", "hint", "001122 为演示验证码，不发送真实短信，不进入正式数据库。"), passWrap);
       const next = el("button", "btn-primary", "下一步 · 完善孩子信息"); next.type = "button";
       next.onclick = verifyAndContinue;
       nav.append(next);
@@ -636,7 +636,7 @@
     if (busy) return;
     if (!SMS_ON) return setRegMsg(SMS_CLOSED_TIP);
     const phone = fields.phone.input.value.trim();
-    if (!/^1[3-9]\d{9}$/.test(phone)) return setRegMsg("请输入 11 位中国大陆手机号。");
+    if (!/^\d{11}$/.test(phone)) return setRegMsg("请输入任意 11 位演示数字。");
     if (Date.now() < regNextSendAt) return setRegMsg("请稍后再获取验证码。");
     setRegMsg(""); busy = true;
     const btn = $("mSendSms"), label = btn.textContent; btn.disabled = true; btn.textContent = "发送中…";
@@ -647,7 +647,7 @@
       regChallenge = { id: info.verification_id, existing: info.is_user === true, number };
       regNextSendAt = Date.now() + 60000;
       fields.phone.input.value = phone; fields.phone.input.readOnly = true; fields.otp.input.value = "";
-      setRegMsg("演示验证码为 001122（未发送真实短信）。");
+      setRegMsg("");
       btn.textContent = "重新发送";
       const tick = () => {
         if (!btn.isConnected) return;
@@ -666,7 +666,7 @@
     if (busy) return;
     if (!SMS_ON) return setRegMsg(SMS_CLOSED_TIP);
     const phone = fields.phone.input.value.trim(), code = fields.otp.input.value.trim(), pass = fields.pass.input.value;
-    if (!/^1[3-9]\d{9}$/.test(phone)) return setRegMsg("请输入 11 位中国大陆手机号。");
+    if (!/^\d{11}$/.test(phone)) return setRegMsg("请输入任意 11 位演示数字。");
     if (!regChallenge || regChallenge.number !== "+86 " + phone) return setRegMsg("请先获取短信验证码。");
     if (!/^\d{6}$/.test(code)) return setRegMsg("请输入 6 位短信验证码。");
     if (pass.length < 6) return setRegMsg("请自行设置至少 6 位的登录密码。");
@@ -735,7 +735,7 @@
         el("div", "auth-foot", el("button", "linkbtn", "已有志愿者账号，去登录 ›", { type: "button", onclick: () => { action = "login"; showModalView("choose"); } })));
       return;
     }
-    fields.phone = mkField("手机号", "tel", { placeholder: "请输入 11 位手机号", maxLength: 11, autocomplete: "tel-national", inputMode: "numeric", required: true });
+    fields.phone = mkField("手机号", "tel", { placeholder: "例如 11111111111（任意11位数字）", maxLength: 11, autocomplete: "tel-national", inputMode: "numeric", required: true });
     fields.otp = mkField("", "text", { placeholder: "6 位验证码", maxLength: 6, autocomplete: "one-time-code", inputMode: "numeric" });
     fields.otp.input.id = "mOtp";
     fields.pass = mkField("", "password", { placeholder: "请自行设置登录密码", autocomplete: "new-password", required: true });
