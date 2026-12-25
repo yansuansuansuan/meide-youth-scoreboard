@@ -1,4 +1,4 @@
-name: Simplify parent login and fix mobile registration overflow
+name: Simplify parent login and fix mobile registration overflow and foldable panes
 on:
   push:
     branches: [dot/yaya-chat-20261224]
