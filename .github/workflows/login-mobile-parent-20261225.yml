@@ -1,0 +1,80 @@
+name: Simplify parent login and fix mobile registration overflow
+on:
+  push:
+    branches: [dot/yaya-chat-20261224]
+    paths: ['.github/workflows/login-mobile-parent-20261225.yml']
+permissions:
+  contents: read
+concurrency:
+  group: meide-official-footer
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      DOMAIN: https://wuhanmeide.com
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Patch only newest live entry HTML and prepare versioned portal scripts
+        run: |
+          set -euo pipefail
+          mkdir -p login-patch
+          curl -fsS --retry 3 "$DOMAIN/v2/?login=$GITHUB_RUN_ID" -o login-patch/index.html
+          curl -fsS --retry 3 "$DOMAIN/demo/ai-start.html?login=$GITHUB_RUN_ID" -o login-patch/ai-start.html
+          curl -fsS --retry 3 "$DOMAIN/demo/start.html?login=$GITHUB_RUN_ID" -o login-patch/start.html
+          curl -fsS --retry 3 "$DOMAIN/v2/portal.js?login=$GITHUB_RUN_ID" -o login-patch/source-prod.js
+          curl -fsS --retry 3 "$DOMAIN/demo/portal-single-v3.js?login=$GITHUB_RUN_ID" -o login-patch/source-demo.js
+          echo 'b7e22ed62f77e665ad2aa6c5275d6d8908537850b21a49d1b41840a96236c0cf  login-patch/source-prod.js' | sha256sum -c -
+          echo '4114c8fec7ecbed08c3f690dbd6a932015492ff03587204808ae66e7afb0d690  login-patch/source-demo.js' | sha256sum -c -
+          python yaya-chat/login-fix/patch.py prod login-patch/index.html
+          python yaya-chat/login-fix/patch.py demo login-patch/ai-start.html
+          python yaya-chat/login-fix/patch.py demo login-patch/start.html
+          node --check v2/portal.js
+          node --check yaya-chat/login-fix/demo.js
+          for p in login-patch/{index,ai-start,start}.html; do grep -q 'meide-login-mobile-20261225' "$p"; done
+          grep -q 'href="/demo/ai-start.html"' login-patch/index.html
+          grep -q '鄂ICP备2026078986号-1' login-patch/index.html
+          grep -q 'yaya-chat-demo-v2.js' login-patch/ai-start.html
+          grep -q 'demo-api-single-v3.js' login-patch/ai-start.html
+      - name: Authenticate to existing environment
+        run: |
+          npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+          npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$ENV_ID" --json
+      - name: Publish scripts first, then only entry pages
+        run: |
+          set -euo pipefail
+          npx --no-install tcb hosting deploy v2/portal.js domain-main-v2/portal-parent-20261225.js -e "$ENV_ID"
+          npx --no-install tcb hosting deploy yaya-chat/login-fix/demo.js demo/portal-parent-20261225.js -e "$ENV_ID"
+          npx --no-install tcb hosting deploy login-patch/index.html domain-main-v2/index.html -e "$ENV_ID"
+          npx --no-install tcb hosting deploy login-patch/ai-start.html demo/ai-start.html -e "$ENV_ID"
+          npx --no-install tcb hosting deploy login-patch/start.html demo/start.html -e "$ENV_ID"
+      - name: Purge exact entry URLs
+        run: |
+          npx --no-install tcb gateway cache purge "$DOMAIN/" "$DOMAIN/index.html" "$DOMAIN/v2/" "$DOMAIN/v2/index.html" "$DOMAIN/demo/ai-start.html" "$DOMAIN/demo/start.html" -d wuhanmeide.com -e "$ENV_ID" -t url -y
+      - name: Verify live HTML and versioned JS
+        run: |
+          set -euo pipefail
+          for route in / /v2/ /demo/ai-start.html /demo/start.html; do
+            for n in $(seq 1 15); do
+              curl -fsS --max-time 12 "$DOMAIN$route?login=$GITHUB_RUN_ID-$n" -o /tmp/login-live.html
+              if grep -q 'meide-login-mobile-20261225' /tmp/login-live.html; then break; fi
+              sleep 2
+            done
+            grep -q 'meide-login-mobile-20261225' /tmp/login-live.html
+            grep -q 'portal-parent-20261225.js' /tmp/login-live.html
+            grep -q '家长登录 / 注册' /tmp/login-live.html
+          done
+          curl -fsS "$DOMAIN/portal-parent-20261225.js?verify=$GITHUB_RUN_ID" -o /tmp/portal-prod.js
+          cmp /tmp/portal-prod.js v2/portal.js
+          curl -fsS "$DOMAIN/v2/portal-parent-20261225.js?verify=$GITHUB_RUN_ID" -o /tmp/portal-v2.js
+          cmp /tmp/portal-v2.js v2/portal.js
+          curl -fsS "$DOMAIN/demo/portal-parent-20261225.js?verify=$GITHUB_RUN_ID" -o /tmp/portal-demo.js
+          cmp /tmp/portal-demo.js yaya-chat/login-fix/demo.js

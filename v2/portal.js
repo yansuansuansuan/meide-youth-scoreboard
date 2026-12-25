@@ -160,7 +160,7 @@
       b.textContent = "已登录 · 退出";
     } else {
       b.classList.remove("logged");
-      b.textContent = "登录 / 注册";
+      b.textContent = "家长登录 / 注册";
     }
   }
 
@@ -455,38 +455,30 @@
     if (location.hash !== "#/home" && !session) history.replaceState(null, "", "#/home");
     if (!session) renderView();
   }
+  function resetAuthScroll() {
+    const d = modal(), inner = d?.querySelector(".modal-inner");
+    for (const n of [d,inner]) if(n) {n.scrollTop=0;n.scrollLeft=0;}
+  }
   function showModalView(mode) {
+    chosenRole = "parent";
     modalMode = mode;
     const b = $("modalBody");
     if (mode === "entry") {
       b.replaceChildren(
-        el("h2", "", "登录或注册"),
+        el("h2", "", "家长登录 / 注册"),
         el("div", "entry-actions",
-          (() => { const x = el("button", "btn-primary", "登录"); x.type = "button"; x.id = "mLogin"; return x; })()),
+          (() => { const x = el("button", "btn-primary", "家长登录"); x.type = "button"; x.id = "mLogin"; return x; })()),
         el("div", "auth-foot",
           el("span", "foot-note", "还没有账号？"),
           el("button", "linkbtn under", "点此注册", { type: "button", id: "mRegister" })));
-      $("mLogin").onclick = () => { action = "login"; showModalView("choose"); };
-      $("mRegister").onclick = () => { action = "register"; showModalView("choose"); };
-    } else if (mode === "choose") {
-      b.replaceChildren(
-        (() => { const x = el("button", "back", "‹ 返回"); x.type = "button"; x.id = "mBack"; return x; })(),
-        el("h2", "", action === "login" ? "登录" : "注册"),
-        el("div", "role-cards",
-          roleCard("parent", "我是家长", "查看孩子的积分与成长记录"),
-          roleCard("volunteer", "我是志愿者", "记录活动现场的参与与表现")));
-      $("mBack").onclick = () => showModalView("entry");
-      b.querySelectorAll(".role-card[data-role]").forEach(c => {
-        c.onclick = () => {
-          chosenRole = c.dataset.role;
-          showModalView(action === "login" ? "login" : "register");
-        };
-      });
+      $("mLogin").onclick = () => { chosenRole = "parent"; action = "login"; showModalView("login"); };
+      $("mRegister").onclick = () => { chosenRole = "parent"; action = "register"; showModalView("register"); };
     } else if (mode === "login") {
       showLoginForm();
     } else if (mode === "register") {
       showRegisterForm();
     }
+    resetAuthScroll();
   }
   function roleCard(role, title, desc) {
     const c = el("button", "role-card", { "data-role": role });
@@ -511,16 +503,16 @@
     form.onsubmit = e => { e.preventDefault(); doLogin(user.value.trim(), pass.value, msg, submit); };
     toggle.replaceChildren(icon(ICONS.eye));
     toggle.onclick = () => { const show = pass.type === "password"; pass.type = show ? "text" : "password"; toggle.replaceChildren(icon(show ? ICONS.eyeOff : ICONS.eye)); };
-    const label = chosenRole === "volunteer" ? "志愿者登录" : "家长登录";
+    const label = "家长登录";
     b.replaceChildren(
-      el("button", "back", "‹ 返回选择身份", { onclick: () => showModalView("choose") }),
+      el("button", "back", "‹ 返回家长入口", { onclick: () => showModalView("entry") }),
       el("h2", "", label),
       form,
       el("div", "auth-foot",
         el("span", "foot-note", "还没有账号？"),
-        el("button", "linkbtn under", "点此注册", { type: "button", onclick: () => { action = "register"; showModalView("choose"); } })));
+        el("button", "linkbtn under", "点此注册", { type: "button", onclick: () => { chosenRole = "parent"; action = "register"; showModalView("register"); } })));
     setSubmitLoading(submit, false);
-    setTimeout(() => user.focus(), 100);
+    if (!matchMedia("(max-width: 700px)").matches) setTimeout(() => user.focus({preventScroll:true}), 100);
   }
   function setSubmitLoading(btn, on, text = "登录") {
     btn.disabled = on;
@@ -649,8 +641,9 @@
       nav.append(next);
       const foot = el("div", "auth-foot",
         el("span", "foot-note", "已有账号？"),
-        el("button", "linkbtn under", "点此登录", { type: "button", onclick: () => { action = "login"; showModalView("choose"); } }));
+        el("button", "linkbtn under", "点此登录", { type: "button", onclick: () => { chosenRole = "parent"; action = "login"; showModalView("login"); } }));
       box.replaceChildren(steps, stage, nav, foot);
+      resetAuthScroll();
       $("mSendSms").onclick = sendSmsCode;
       return;
     }
@@ -663,6 +656,7 @@
     next.onclick = submitChildProfile;
     nav.append(prev, next);
     box.replaceChildren(steps, stage, nav);
+    resetAuthScroll();
   }
   async function sendSmsCode() {
     if (busy) return;
@@ -758,14 +752,6 @@
   }
   function showRegisterForm() {
     const b = $("modalBody");
-    if (chosenRole === "volunteer") {
-      b.replaceChildren(
-        el("button", "back", "‹ 返回选择身份", { onclick: () => showModalView("choose") }),
-        el("h2", "", "志愿者注册"),
-        el("div", "reg-note", "志愿者账号由工作人员核实后开通并发放用户名与密码。"),
-        el("div", "auth-foot", el("button", "linkbtn", "已有志愿者账号，去登录 ›", { type: "button", onclick: () => { action = "login"; showModalView("choose"); } })));
-      return;
-    }
     fields.phone = mkField("手机号", "tel", { placeholder: "请输入 11 位手机号", maxLength: 11, autocomplete: "tel-national", inputMode: "numeric", required: true });
     fields.otp = mkField("", "text", { placeholder: "6 位验证码", maxLength: 6, autocomplete: "one-time-code", inputMode: "numeric" });
     fields.otp.input.id = "mOtp";
@@ -786,7 +772,7 @@
     const box = el("div", { id: "mRegBox" });
     const msg = el("div", "msg", { id: "mRegMsg", role: "alert", "aria-live": "polite" });
     b.replaceChildren(
-      el("button", "back", "‹ 返回选择身份", { onclick: () => showModalView("choose") }),
+      el("button", "back", "‹ 返回家长入口", { onclick: () => showModalView("entry") }),
       el("div", "", box),
       msg);
     renderRegStage();
