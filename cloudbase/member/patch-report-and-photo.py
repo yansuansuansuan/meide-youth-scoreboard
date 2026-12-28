@@ -19,6 +19,8 @@ if kind=='demo':
  rep("c.consent?button('照片 · '+(c.photos||[]).length,()=>photos(e,c),'link'):hint('未获现场拍摄授权')", "button('活动照片 · '+(c.photos||[]).length,()=>photos(e,c),'link')")
  rep("!e.closed&&c.consent&&!c.captureRevoked?form(async()=>{", "!e.closed?form(async()=>{")
  rep("hint('未获有效现场拍摄授权，或活动已结束。不能上传照片。')", "hint('本场活动已结束。')")
+ rep('仅上传本场已获监护人授权的照片，不上传未获授权的同伴影像。每位孩子每场最多 20 张。','每位孩子每场最多20张。')
+ rep('活动照片另行征得同意。','')
 else:
  # No per-view permission prompt; keep a discreet family setting and server-side capture checks for real minors.
  rep("hint(c.consent?'已获本场拍摄授权 · 每位孩子最多20张':'本场尚未授权拍摄。已获授权后方可上传。'),", "c.consent?hint('每位孩子最多20张'):null,")

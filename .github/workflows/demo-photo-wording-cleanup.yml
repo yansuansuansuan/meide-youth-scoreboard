@@ -1,0 +1,52 @@
+name: Remove remaining demo-only photo permission wording
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/demo-photo-wording-cleanup.yml']
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [demo/member/start.html, demo/member-admin/start.html, demo/volunteer/start.html]
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      ORIGIN: https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com
+      SITE: https://wuhanmeide.com
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Only remove the two leftover photo phrases from current demo
+        run: |
+          curl -fsSL --max-time 30 "$ORIGIN/$TARGET?run=$GITHUB_RUN_ID" -o /tmp/original.html
+          python3 - <<'PY'
+          import re,subprocess,pathlib
+          s=pathlib.Path('/tmp/original.html').read_text()
+          assert 'MEIDE_YAYA_GROWTH_REPORT_V2' in s
+          for a,b in [('仅上传本场已获监护人授权的照片，不上传未获授权的同伴影像。每位孩子每场最多 20 张。','每位孩子每场最多20张。'),('活动照片另行征得同意。','')]:
+              assert s.count(a)==1
+              s=s.replace(a,b,1)
+          pathlib.Path('/tmp/new.html').write_text(s)
+          scripts=[x for x in re.findall(r'<script(?:\s[^>]*)?>([\s\S]*?)</script>',s,re.I) if 'MEIDE_YAYA_GROWTH_REPORT_V2' in x]
+          assert len(scripts)==1
+          pathlib.Path('/tmp/check.js').write_text(scripts[0]);subprocess.run(['node','--check','/tmp/check.js'],check=True)
+          PY
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - run: |
+          timeout 75 npx --no-install tcb hosting deploy /tmp/new.html "$TARGET" -e "$TCB_ENV_ID"
+          curl -fsSL --max-time 25 "$ORIGIN/$TARGET" -o /tmp/verify.html
+          cmp /tmp/new.html /tmp/verify.html
+          timeout 60 npx --no-install tcb gateway cache purge "$SITE/$TARGET" -d wuhanmeide.com -e "$TCB_ENV_ID" -t url -y -w --json || true
+          for i in $(seq 1 6); do
+            if curl -fsSL --max-time 20 "$SITE/$TARGET" -o /tmp/public.html && cmp -s /tmp/new.html /tmp/public.html; then echo "Verified $TARGET";exit 0;fi
+            sleep 4
+          done
+          exit 1
