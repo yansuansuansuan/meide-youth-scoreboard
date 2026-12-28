@@ -1,0 +1,80 @@
+name: Publish historical activity recaps and refresh exact chat assets
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/past-activity-recaps.yml']
+permissions:
+  contents: read
+concurrency:
+  group: meide-past-activity-recaps
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      ORIGIN: https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com
+      SITE: https://wuhanmeide.com
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Check original live scripts, generate only the gallery function patch
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/recaps
+          curl -fsSL --max-time 20 "$ORIGIN/domain-main-v2/portal-parent-20261225.js?run=$GITHUB_RUN_ID" -o /tmp/recaps/live-original.js
+          curl -fsSL --max-time 20 "$ORIGIN/demo/portal-single-v3.js?run=$GITHUB_RUN_ID" -o /tmp/recaps/demo-original.js
+          echo "97d9c6b3a58d423699092b13aa86e7fb053dae4f2b537d924755a7efc8718828  /tmp/recaps/live-original.js" | sha256sum -c -
+          echo "4114c8fec7ecbed08c3f690dbd6a932015492ff03587204808ae66e7afb0d690  /tmp/recaps/demo-original.js" | sha256sum -c -
+          python3 cloudbase/member/patch-history-gallery.py /tmp/recaps/live-original.js /tmp/recaps/live.js
+          python3 cloudbase/member/patch-history-gallery.py /tmp/recaps/demo-original.js /tmp/recaps/demo.js
+          node --check /tmp/recaps/live.js
+          node --check /tmp/recaps/demo.js
+          node -e "const a=require('./v2/data/gallery.json');if(a.length!==2||a.some(e=>!e.title||!e.date||!e.purpose||!e.desc))throw Error('recap data incomplete'); console.log('Two verified dates and text recaps, no participant records or photos.')"
+          cmp v2/data/gallery.json demo/data/gallery.json
+          curl -fsSL --max-time 20 "$ORIGIN/domain-main-v2/yaya-chat.js" -o /tmp/recaps/chat-live.js
+          curl -fsSL --max-time 20 "$ORIGIN/demo/yaya-chat-demo-v2.js" -o /tmp/recaps/chat-demo.js
+          grep -q MEIDE_YAYA_SITE_GUIDE_V1 /tmp/recaps/chat-live.js
+          grep -q MEIDE_YAYA_SITE_GUIDE_V1 /tmp/recaps/chat-demo.js
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Publish only recaps and their renderers
+        run: |
+          set -euo pipefail
+          npx --no-install tcb hosting deploy v2/data/gallery.json domain-main-v2/data/gallery.json -e "$TCB_ENV_ID"
+          npx --no-install tcb hosting deploy demo/data/gallery.json demo/data/gallery.json -e "$TCB_ENV_ID"
+          npx --no-install tcb hosting deploy /tmp/recaps/live.js domain-main-v2/portal-parent-20261225.js -e "$TCB_ENV_ID"
+          npx --no-install tcb hosting deploy /tmp/recaps/demo.js demo/portal-single-v3.js -e "$TCB_ENV_ID"
+      - name: Clear exact public asset caches only
+        run: |
+          npx --no-install tcb gateway cache purge https://wuhanmeide.com/data/gallery.json https://wuhanmeide.com/demo/data/gallery.json https://wuhanmeide.com/portal-parent-20261225.js https://wuhanmeide.com/demo/portal-single-v3.js https://wuhanmeide.com/yaya-chat.js https://wuhanmeide.com/demo/yaya-chat-demo-v2.js -d wuhanmeide.com -e "$TCB_ENV_ID" -t url -y
+      - name: Verify source deployment and exact public normal URLs
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 18); do
+            ok=1
+            while read -r url file; do
+              curl -fsSL --max-time 12 "$SITE/$url" -o /tmp/recaps/check || { ok=0; continue; }
+              cmp -s "$file" /tmp/recaps/check || { echo "Waiting for $url"; ok=0; }
+            done <<'URLS'
+          data/gallery.json v2/data/gallery.json
+          demo/data/gallery.json demo/data/gallery.json
+          portal-parent-20261225.js /tmp/recaps/live.js
+          demo/portal-single-v3.js /tmp/recaps/demo.js
+          yaya-chat.js /tmp/recaps/chat-live.js
+          demo/yaya-chat-demo-v2.js /tmp/recaps/chat-demo.js
+          URLS
+            if [ "$ok" = 1 ]; then
+              for path in / /demo/ai-start.html /v2/member/ /demo/member/start.html /v2/volunteer/ /demo/volunteer/start.html; do curl -fsSL --max-time 12 "$SITE$path" -o /dev/null; done
+              echo 'Both historic recaps and chat navigation normal URLs verified.'
+              exit 0
+            fi
+            sleep 4
+          done
+          exit 1

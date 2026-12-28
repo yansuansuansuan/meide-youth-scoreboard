@@ -308,16 +308,26 @@
     return el("div", "", viewHead("活动介绍"), card);
   }
   function galleryView() {
-    const photos = (gallery || []).filter(g => g && g.cover && !g.cover.includes("placeholder"));
+    /* MEIDE_PAST_ACTIVITY_CONTENT_V1 */
+    const entries = (gallery || []).filter(g => g && (g.title || g.desc) && (!g.cover || !g.cover.includes("placeholder")))
+      .sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")));
     const card = el("div", "panel-card");
-    if (photos.length) {
-      card.append(el("div", "gallery-grid", photos.map(g => el("article", "photo-card",
-        el("div", "photo-thumb", el("img", { src: esc(g.cover), alt: "" })),
-        el("div", "photo-body", el("h3", "", esc(g.title || "活动照片")),
-          el("p", "", (g.date ? fmtDate(g.date) + " · " : "") + esc(g.desc || "")))))));
+    if (entries.length) {
+      const cards=entries.map(g=>{
+        const body=el("div","photo-body");
+        if(g.date)body.append(el("div","",{style:"display:inline-flex;align-items:center;padding:5px 10px;border-radius:999px;background:#eaf3e1;color:#315a37;font-size:14px;font-weight:650;margin-bottom:10px"},fmtDate(g.date)));
+        body.append(el("h3","",esc(g.title||"活动回顾")));
+        if(g.venue)body.append(el("p","",{style:"font-size:14px;color:#526c52;margin:5px 0 12px"},esc(g.venue)));
+        if(g.purpose)body.append(el("p","",{style:"font-size:15px;line-height:1.75;margin:10px 0"},el("strong","","活动目的："),esc(g.purpose)));
+        if(g.desc)body.append(el("p","",{style:"font-size:15px;line-height:1.75;margin:10px 0"},g.purpose?el("strong","","活动内容："):"",esc(g.desc)));
+        const article=el("article","photo-card");
+        if(g.cover)article.append(el("div","photo-thumb",el("img",{src:esc(g.cover),alt:esc(g.title||"活动图片")})));
+        article.append(body);
+        return article;
+      });
+      card.append(el("div","gallery-grid",cards));
     } else {
-      card.append(el("div", "empty", "暂无已发布的活动照片"),
-        yayaRig("mini-yaya"));
+      card.append(el("div", "empty", "暂无已发布的活动回顾"), yayaRig("mini-yaya"));
     }
     return el("div", "", viewHead("往期精彩"), card);
   }
