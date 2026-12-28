@@ -6,6 +6,8 @@ on:
       - 'cloudbase/release/report-batch-v1-candidate.sql'
       - 'cloudbase/tests/member-report-batch-v1.sql'
       - '.github/workflows/formal-report-batch-test.yml'
+      - 'cloudbase/release/volunteer-role-v2-candidate.sql'
+      - 'cloudbase/tests/member-role-v2.sql'
 permissions:
   contents: read
 jobs:
@@ -32,3 +34,5 @@ jobs:
           pg="${{ job.services.postgres.id }}"
           cat cloudbase/tests/member-auth-stub.sql cloudbase/migrations/20261209034539_init_meide_scoreboard.sql cloudbase/migrations/2026121109*.sql cloudbase/tests/member-permissions.sql cloudbase/migrations/20261216090000_member_operations.sql cloudbase/migrations/20261216090100_member_dashboard.sql cloudbase/migrations/20261216090200_member_work.sql cloudbase/tests/member-work.sql | docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1
           cat cloudbase/release/report-batch-v1-candidate.sql cloudbase/tests/member-report-batch-v1.sql | docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1
+
+          cat cloudbase/release/volunteer-role-v2-candidate.sql cloudbase/tests/member-role-v2.sql | docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1
