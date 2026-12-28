@@ -1,0 +1,33 @@
+name: Verify historical ranking against production (read-only)
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: [".github/workflows/verify-ranking-history.yml"]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "20"
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Compare historical records, points, associations, and view visibility without returning any child names
+        run: python3 cloudbase/verify-ranking-history.py
+      - name: Ensure no anonymous historical data access
+        run: |
+          set -euo pipefail
+          for route in children activities records; do
+            test "$(curl -sS -o /dev/null -w '%{http_code}' "https://wuhanmeide.com/public-api/$route?page=1&pageSize=1")" = 401
+          done
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "https://wuhanmeide.com/v2/data/cloudbase-public.json")" = 404
+          echo 'PASS: anonymous access remains blocked'
