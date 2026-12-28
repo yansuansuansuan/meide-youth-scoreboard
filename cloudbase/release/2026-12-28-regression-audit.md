@@ -27,3 +27,20 @@
 | 旧内存原型：群码/负责人群入口、临时参与者全量工作记录桥接、照片分级/回收站、自注册志愿者 | 照片分级和临时登记/关联申请入口仍在；完整临时人员原记录桥接和群码、可恢复回收站需与现有正式隐私/访问政策核对，不能把原型当已生产部署。 | 待进一步验收和补齐 |
 
 本次不以入口存在当功能验收；跨端变动以后应运行固定回归套件，包括旧功能、角色/孩子身份数据隔离、真实公开路径、手机与微信/系统扫二维码。正式生产迁移按逐次独立事务、原始历史数据指纹、权限、隔离Postgres测试、版本回读执行。
+
+## 17:36–17:40 CST — follow-up exhaustive old-feature comparison
+
+| Historical requirement and evidence | Staff/volunteer/family verification | Release status/rollback point |
+|---|---|---|
+| V15 organizer + activity group QR | Real Chrome: staff uploads synthetic QR, assigned volunteer sees automatic group dialog and reopens; parent read/volunteer write denied. | `2f9b224` / 52265158161 success, prior `0978e1d`; live paths and demo read back. |
+| V18/V20 temporary participant record bridging | Isolated PG links by immutable code after independent verification, staged points/observations/sale transfer atomically, no unreviewed report exposed; demo VM end-to-end, actual staff/volunteer entry deployed. Do not capture photos of unverified participants. | `c10f2c4` / 52265858405 success, candidate 52265640778. Prior `2f9b224`. |
+| V15 photo recycle bin, reversible rejection distinguished from actual deletion/withdrawal | Demo VM and real Chrome upload/review/recycle/restore; isolated PG returned photo inaccessible to parent, restore re-review, actual consent withdrawal deletes bytes. | `c10f2c4` / 52265858405 success. |
+| V8–V11, V28 family growth observation history and direct six values | Real browser tested family profile with 6 visible values, select dimension and multiple history records; 18 width/role combinations passed 320/390/540/768/1116/1440, no horizontal overflow. Actual child school/admin history remains private. | `c10f2c4` / 52265858693 success. Physical Duo and phone camera remain unverified. |
+| 12/28 explicit optional actual team/individual rank | Isolated test staff only, integer, optional clear, other role cannot change, preserved through resubmission; batch final review and published family report render real ranks only. | `2e72dde` / 52266677347 success. |
+| V15 photo type/single and group portraits, scene shots, group/children tags and original quality threshold | Isolated PG 52267625738 passed 14 synthetic shots, one group grade counted once, 2 single +2 tagged group and group minimum max(10,2×authorized children), photo reward, dedupe, whole group photo revocation when one child withdraws; actual Chromium staff/volunteer group upload, moderation, group counts, recycle/restore, 18 width combinations passed. Scene photos explicitly no identifiable people. | Candidate `ae9a56e` verified; deploy `4ce3b32` in progress. Do not call deployed until CI and exact live paths pass. |
+
+### Remaining constraints and functional differences
+- Public-facing historical data independent from real member identity, anonymized unauth ranking unchanged; current report past activities only verified records. Formal SMS operator review still blocks actual phone login/self-registration; not a software-regression claim. Do not bypass with demo codes.
+- Formal capture authorization is separate from viewing/publishing. Need reduce repetitive event-specific consent with explicit optional persistent preference and withdrawal, not unconditional capture. Until implemented, do not claim it is fully streamlined. Old professional external expert advice may not be treated as ordinary volunteer assessment.
+- True AI chat: free tier current access pending, no charges or unlimited public token usage. Verify scope. Physical phone camera, domestic mobile network and Duo hinge not proven by Chromium viewport check.
+- The patches use current live page as input; durable repository has candidate source and workflows, not a full canonical rebuilt production page. Before rebuilding from older source, reconcile all final patches and run regression tests. Do not redeploy a stale bundle or strip markers. Keep this table and exact successful deployment run as release evidence.
