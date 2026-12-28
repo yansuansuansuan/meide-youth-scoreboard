@@ -1,0 +1,82 @@
+name: Roll out verified fresh YaYa function version while preserving auth and limits
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/yaya-free-version-rollout.yml']
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Publish verified date-only $LATEST and safely switch its own alias
+        run: |
+          set -euo pipefail
+          fn=yaya-chat-api
+          cli="$PWD/node_modules/.bin/tcb"
+          mkdir -p /tmp/yaya-latest
+          "$cli" fn code download "$fn" /tmp/yaya-latest -e "$TCB_ENV_ID" >/tmp/yaya-download 2>&1
+          python3 - <<'PY'
+          import pathlib,hashlib
+          s=pathlib.Path('/tmp/yaya-latest/index.js').read_text()
+          assert s.count('2027-01-16T00:00:00+08:00')==1
+          assert hashlib.sha256(s.replace('2027-01-16T00:00:00+08:00','2026-12-26T00:00:00+08:00',1).encode()).hexdigest()=='f55573bc73d43985783151482582d4eb369d57f6d1369f0ed453fbfa6ad9d25d'
+          print('Verified latest source exactly date-only')
+          PY
+          "$cli" fn get-route "$fn" -e "$TCB_ENV_ID" > /tmp/yaya-route 2>&1
+          grep -Eq '\$LATEST[[:space:]]*│[[:space:]]*100' /tmp/yaya-route || { echo 'Unexpected prior alias; no change'; exit 1; }
+          "$cli" gateway route list -e "$TCB_ENV_ID" -d wuhanmeide.com --path /yaya-chat-api --json >/tmp/yaya-gateway
+          python3 - <<'PY'
+          import json,pathlib
+          d=json.loads(pathlib.Path('/tmp/yaya-gateway').read_text()); matches=[]
+          def walk(x):
+           if isinstance(x,dict):
+            if x.get('Path',x.get('path'))=='/yaya-chat-api':matches.append(x)
+            for v in x.values():walk(v)
+           elif isinstance(x,list):
+            for v in x:walk(v)
+          walk(d);assert len(matches)==1;x=matches[0];assert x.get('UpstreamResourceName',x.get('upstreamResourceName'))=='yaya-chat-api';assert x.get('UpstreamResourceVersion',x.get('upstreamResourceVersion'))=='$DEFAULT'
+          print('Stable gateway still points to default alias')
+          PY
+          "$cli" fn publish-version "$fn" "Renew existing preview date only; no change to auth/limits/billing" --metadata-file /tmp/yaya-ver.json -e "$TCB_ENV_ID" >/tmp/yaya-publish 2>&1 || { echo 'Version publish rejected'; exit 1; }
+          python3 - <<'PY'
+          import json,pathlib,re
+          d=json.loads(pathlib.Path('/tmp/yaya-ver.json').read_text()); hits=set()
+          def walk(x):
+           if isinstance(x,dict):
+            for k,v in x.items():
+             if k.lower() in ('version','functionversion','publishedversion') and str(v).isdigit() and int(v)>0:hits.add(str(v))
+             walk(v)
+           elif isinstance(x,list):
+            for v in x:walk(v)
+          walk(d);assert len(hits)==1, 'Unable to identify published version';pathlib.Path('/tmp/yaya-ver').write_text(next(iter(hits)))
+          print('Immutable version:',next(iter(hits)))
+          PY
+          ver=$(cat /tmp/yaya-ver)
+          mkdir -p /tmp/yaya-version
+          "$cli" fn code download "$fn" /tmp/yaya-version --fn-version "$ver" -e "$TCB_ENV_ID" >/tmp/yaya-version-download 2>&1
+          cmp /tmp/yaya-latest/index.js /tmp/yaya-version/index.js
+          "$cli" fn config-route "$fn" "$ver" 100 -e "$TCB_ENV_ID" >/tmp/yaya-route-update 2>&1 || { echo 'Alias change rejected'; exit 1; }
+          rollback(){
+            "$cli" fn config-route "$fn" '$LATEST' 100 -e "$TCB_ENV_ID" >/tmp/yaya-rollback 2>&1 || true
+          }
+          trap rollback ERR
+          code=$(curl -sS --max-time 20 -o /tmp/yaya-anon -w '%{http_code}' -H 'Content-Type: application/json' -d '{"message":"你好"}' "https://wuhanmeide.com/yaya-chat-api?probe=$GITHUB_RUN_ID")
+          test "$code" = 401
+          # One genuine free-model test. No private messages or access token sent.
+          code=$(curl -sS --max-time 25 -o /tmp/yaya-reply -w '%{http_code}' -H 'Content-Type: application/json' -d '{"message":"你好芽芽，请用一句话打招呼","demo":true}' "https://wuhanmeide.com/yaya-chat-api?verify=$GITHUB_RUN_ID")
+          python3 - "$code" <<'PY'
+          import json,sys,pathlib
+          res=json.loads(pathlib.Path('/tmp/yaya-reply').read_text());good=sys.argv[1]=='200' and isinstance(res.get('reply'),str) and bool(res['reply'].strip());print('HTTP',sys.argv[1],'genuine response present:',good);assert good
+          PY
+          trap - ERR
+          echo "Verified one date-only immutable function version and real AI preview, normal anonymous requests still rejected"
