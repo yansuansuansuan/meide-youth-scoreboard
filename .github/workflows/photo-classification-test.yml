@@ -2,7 +2,7 @@ name: Private classified photo and reward regression
 on:
   push:
     branches: [dot/dec25-domain-demo]
-    paths: ['.github/workflows/photo-classification-test.yml','cloudbase/release/photo-classification-v1-candidate.sql','cloudbase/tests/member-photo-classification.sql']
+    paths: ['.github/workflows/photo-classification-test.yml','cloudbase/release/photo-classification-v1-candidate.sql','cloudbase/tests/member-photo-classification.sql','cloudbase/tests/member-photo-classification-browser.cjs','cloudbase/member/patch-photo-classification-v1.py']
 permissions:
   contents: read
 jobs:
@@ -39,3 +39,31 @@ jobs:
           cat cloudbase/release/report-ranks-v1-candidate.sql cloudbase/tests/member-report-ranks-v1.sql | docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1
 
           cat cloudbase/release/photo-classification-v1-candidate.sql cloudbase/tests/member-photo-classification.sql | docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Download current publicly served demo interface (no real data)
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/meide-demo/demo
+          for part in member member-admin volunteer; do
+            mkdir -p "/tmp/meide-demo/demo/$part"
+            curl -fsSL --max-time 30 "https://wuhanmeide.com/demo/$part/start.html?run=$GITHUB_RUN_ID" -o "/tmp/$part.orig"
+            if [ "$part" = member ] || grep -q MEIDE_PHOTO_CLASSIFICATION_V1 "/tmp/$part.orig"; then cp "/tmp/$part.orig" "/tmp/meide-demo/demo/$part/start.html";
+            else python3 cloudbase/member/patch-photo-classification-v1.py "/tmp/$part.orig" "/tmp/meide-demo/demo/$part/start.html" ui; fi
+          done
+          curl -fsSL --max-time 30 "https://wuhanmeide.com/demo/demo-api-single-v3.js?run=$GITHUB_RUN_ID" -o /tmp/api.orig
+          curl -fsSL --max-time 30 "https://wuhanmeide.com/demo/config.js?run=$GITHUB_RUN_ID" -o /tmp/meide-demo/demo/config.js
+          if grep -q MEIDE_PHOTO_CLASSIFICATION_V1 /tmp/api.orig; then cp /tmp/api.orig /tmp/meide-demo/demo/demo-api-single-v3.js; else python3 cloudbase/member/patch-photo-classification-v1.py /tmp/api.orig /tmp/meide-demo/demo/demo-api-single-v3.js api; fi
+          node --check /tmp/meide-demo/demo/demo-api-single-v3.js
+          node cloudbase/tests/member-photo-classification-demo.cjs /tmp/meide-demo/demo/demo-api-single-v3.js
+      - run: npm install --no-save --no-package-lock playwright
+      - run: npx playwright install --with-deps chromium
+      - run: NODE_PATH="$PWD/node_modules" node cloudbase/tests/member-photo-classification-browser.cjs /tmp/meide-demo

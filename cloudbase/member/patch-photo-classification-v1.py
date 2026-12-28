@@ -64,7 +64,7 @@ function classifiedPhotoUpload(e){
 }
 function photoCenter(slot,e){""")
  one("const allowed=admin||e.role==='lead';","const allowed=admin||e.role==='lead';\n slot.append(panel(h('照片分类与进度'),actions(!e.closed?button('分类批量上传',()=>classifiedPhotoUpload(e),''):null,button('活动花絮',()=>sceneGallery(e),'sub'),allowed?button('达标进度',()=>classifiedProgress(e),'sub'):null)));")
- one("slot.append(box('vol-hero',activityPass(e,all),jobPanel));","slot.append(box('vol-hero',activityPass(e,all),jobPanel));\n  jobPanel.append(!e.closed?button('分类批量上传照片',()=>classifiedPhotoUpload(e),'sub'):button('活动花絮',()=>sceneGallery(e),'sub'));")
+ one("slot.append(box('vol-hero',activityPass(e,all),jobPanel));","slot.append(box('vol-hero',activityPass(e,all),jobPanel));\n  if(!e.closed)jobPanel.append(button('分类批量上传照片',()=>classifiedPhotoUpload(e),'sub'));jobPanel.append(button('活动花絮',()=>sceneGallery(e),'sub'));")
  one("await work('photo',{eventId,memberId:c.id,data:jpg});","await work('photo_classified_upload',{eventId,kind:'single',group:c.group,members:[c.id],data:jpg});")
  m=[x for x in re.findall(r'<script(?:\s[^>]*)?>([\s\S]*?)</script>',s,re.I) if 'MEIDE_PHOTO_CLASSIFICATION_V1' in x];assert len(m)==1
  pathlib.Path('/tmp/classified-photo-ui-check.js').write_text(m[0]);subprocess.run(['node','--check','/tmp/classified-photo-ui-check.js'],check=True)
