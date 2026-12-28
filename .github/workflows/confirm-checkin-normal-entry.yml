@@ -1,0 +1,71 @@
+name: Activate check-in feedback at normal entry
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: [".github/workflows/confirm-checkin-normal-entry.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: meide-checkin-normal-entry
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      SITE: https://wuhanmeide.com
+      ORIGIN: https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "20"
+      - name: Confirm origin has the published patch and identify stale normal URLs
+        id: preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --max-time 20 "$ORIGIN/domain-main-v2/member/index.html?origin=$GITHUB_RUN_ID" -o /tmp/origin-live
+          curl -fsSL --max-time 20 "$ORIGIN/demo/member/start.html?origin=$GITHUB_RUN_ID" -o /tmp/origin-demo
+          grep -q 'meide-family-checkin-feedback-v1' /tmp/origin-live
+          grep -q 'meide-family-checkin-feedback-v1' /tmp/origin-demo
+          curl -fsSL --max-time 20 "$SITE/v2/portal.js" -o /tmp/portal
+          grep -q 'member/' /tmp/portal
+          stale=0
+          for route in /v2/member/ /v2/member/index.html /demo/member/start.html; do
+            curl -fsSL --max-time 20 "$SITE$route" -o /tmp/current
+            if grep -q 'meide-family-checkin-feedback-v1' /tmp/current; then echo "$route already current"; else echo "$route stale"; stale=1; fi
+          done
+          echo "stale=$stale" >> "$GITHUB_OUTPUT"
+      - name: Install CLI only if needed
+        if: steps.preflight.outputs.stale == '1'
+        run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - name: Authenticate within existing environment
+        if: steps.preflight.outputs.stale == '1'
+        run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Purge only the family portal exact URLs, never change route or settings
+        if: steps.preflight.outputs.stale == '1'
+        run: |
+          set -euo pipefail
+          npx --no-install tcb gateway cache purge "$SITE/v2/member/" "$SITE/v2/member/index.html" "$SITE/member/" "$SITE/member/index.html" "$SITE/demo/member/start.html" -d wuhanmeide.com -e "$TCB_ENV_ID" -t url -y -w --json
+      - name: Verify the exact unversioned links used by the real home page
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 20); do
+            ok=1
+            for route in /v2/member/ /v2/member/index.html /demo/member/start.html; do
+              if curl -fsSL --max-time 15 "$SITE$route" -o /tmp/current && grep -q 'meide-family-checkin-feedback-v1' /tmp/current && grep -q 'openMemberCodeWithFeedback(c)' /tmp/current; then echo "OK $route"; else ok=0; fi
+            done
+            if [ "$ok" = 1 ]; then
+              for route in / /stars/ /demo/ai-start.html /v2/volunteer/ /v2/member-admin/; do curl -fsSL --max-time 20 "$SITE$route" -o /dev/null; done
+              test "$(curl -sS -o /dev/null -w '%{http_code}' "$SITE/public-api/children?page=1&pageSize=1")" = 401
+              echo 'PASS: normal production and demo entry URLs contain new check-in feedback; anonymous access still blocked'
+              exit 0
+            fi
+            sleep 6
+          done
+          exit 1
