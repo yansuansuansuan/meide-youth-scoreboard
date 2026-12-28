@@ -1,0 +1,91 @@
+name: Restore visible volunteer and staff photo center
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/visible-photo-center.yml']
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {kind: demo, path: demo/member-admin/start.html, public: /demo/member-admin/start.html}
+          - {kind: demo, path: demo/volunteer/start.html, public: /demo/volunteer/start.html}
+          - {kind: live, path: domain-main-v2/member-admin/index.html, public: /v2/member-admin/index.html, alias: /v2/member-admin/}
+          - {kind: live, path: domain-main-v2/volunteer/index.html, public: /v2/volunteer/index.html, alias: /v2/volunteer/}
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      ORIGIN: https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com
+      SITE: https://wuhanmeide.com
+      TARGET: ${{ matrix.path }}
+      PUBLIC: ${{ matrix.public }}
+      ALIAS: ${{ matrix.alias }}
+      KIND: ${{ matrix.kind }}
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Patch the current served pages without changing permissions
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 1 --max-time 30 "$ORIGIN/$TARGET?run=$GITHUB_RUN_ID" -o /tmp/orig.html
+          python3 - "$KIND" <<'PY'
+          import re,pathlib,subprocess,sys
+          p=pathlib.Path('/tmp/orig.html');s=p.read_text(); demo=sys.argv[1]=='demo'
+          def one(a,b):
+           global s
+           assert s.count(a)==1,(a,s.count(a));s=s.replace(a,b,1)
+          one("function volunteerEvents(slot){","""// MEIDE_VISIBLE_PHOTO_CENTER_V1
+          function photoCenter(slot,e){
+           const allowed=admin||e.role==='lead';
+           const kids=(e.roster||[]).filter(c=>admin||(e.role==='lead'&&c.group===e.group));
+           if(!allowed){slot.append(panel(h('活动照片'),hint('带队岗位负责上传本组孩子的照片，工作人员统一审核。')));return}
+           slot.append(panel(line(h('活动照片'),hint(kids.length+' 位孩子')),
+             hint(e.closed?'活动已结束，可查看历史照片。':'选择孩子，上传相册照片，工作人员审核后家长即可查看。'),
+             list(kids.map(c=>box('tray management-row',compact(sub(c.name),hint(c.group+' · '+(c.photos||[]).length+' 张照片')),button(e.closed?'查看照片':'上传 / 查看照片',()=>photos(e,c),'sub'))),'本组还没有签到的孩子。')));
+          }
+          function volunteerEvents(slot){""")
+          one("const view=section==='book'?'book':'roster';","const view=['book','photo'].includes(section)?section:'roster';")
+          one("tabs({roster:'本组名单与成长报告',book:'孩子积分记录'},view,","tabs({roster:'本组名单与成长报告',photo:'活动照片',book:'孩子积分记录'},view,")
+          one("if(view==='book')book(slot,e);\n    else roster(slot,e,{skipStart:true});","if(view==='book')book(slot,e);\n    else if(view==='photo')photoCenter(slot,e);\n    else roster(slot,e,{skipStart:true});")
+          one("box('vol-actions',button('开始签到',()=>scan(e),''),button('没有会员码，临时登记',()=>temporary(e))))","box('vol-actions',button('开始签到',()=>scan(e),''),button('没有会员码，临时登记',()=>temporary(e)),lead?button('上传活动照片',()=>{section='photo';return workspace()},'sub'):null))")
+          one("const choices={roster:'现场名单',team:'人员分工',book:'公益积分',stall:'摊位流水'};","const choices={roster:'现场名单',photo:'活动照片',team:'人员分工',book:'公益积分',stall:'摊位流水'};")
+          one("if(section==='roster')roster(slot,e);","if(section==='roster')roster(slot,e);\n  if(section==='photo')photoCenter(slot,e);")
+          one("button('活动照片 · '+(c.photos||[]).length,()=>photos(e,c),'link')","button('照片上传 / 查看 · '+(c.photos||[]).length,()=>photos(e,c),'sub')")
+          # Preserve formal backend permission; explain unavailable state instead of a silent empty panel.
+          if not demo:
+           one("},field('从相册选择',file),progress,submit('上传审核')):null,","},field('从相册选择',file),progress,submit('上传审核')):hint(e.closed?'本场活动已结束。':'该孩子目前不可上传照片，请由工作人员核对家庭照片设置。'),")
+          else:
+           # Limit fixture list to the assigned group, like production. No permission labels in demo.
+           one("if(c.consent)(c.photos||[]).forEach((p,i)=>{","(c.photos||[]).forEach((p,i)=>{")
+          one("list(c.photos.map((p,i)=>button(","list((c.photos||[]).map((p,i)=>button(")
+          pathlib.Path('/tmp/new.html').write_text(s)
+          scripts=[x for x in re.findall(r'<script(?:\s[^>]*)?>([\s\S]*?)</script>',s,re.I) if 'MEIDE_VISIBLE_PHOTO_CENTER_V1' in x]
+          assert len(scripts)==1
+          pathlib.Path('/tmp/check.js').write_text(scripts[0]);subprocess.run(['node','--check','/tmp/check.js'],check=True)
+          PY
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Deploy and verify origin and public pages
+        run: |
+          set -euo pipefail
+          timeout 80 npx --no-install tcb hosting deploy /tmp/new.html "$TARGET" -e "$TCB_ENV_ID"
+          curl -fsSL --max-time 25 "$ORIGIN/$TARGET?check=$GITHUB_RUN_ID" -o /tmp/verified
+          cmp /tmp/new.html /tmp/verified
+          routes=("$SITE$PUBLIC")
+          if [ -n "$ALIAS" ]; then routes+=("$SITE$ALIAS"); fi
+          timeout 60 npx --no-install tcb gateway cache purge "${routes[@]}" -d wuhanmeide.com -e "$TCB_ENV_ID" -t url -y -w --json || true
+          for i in $(seq 1 6); do
+            ok=1
+            for url in "${routes[@]}"; do
+              curl -fsSL --max-time 20 "$url" -o /tmp/public && cmp -s /tmp/new.html /tmp/public || ok=0
+            done
+            if [ "$ok" = 1 ]; then echo "Verified $PUBLIC"; exit 0; fi
+            sleep 4
+          done
+          exit 1
