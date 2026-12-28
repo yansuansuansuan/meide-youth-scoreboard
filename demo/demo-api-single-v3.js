@@ -130,6 +130,49 @@
    return {...c,balance,lifetime:ledger.filter(x=>x.delta>0).reduce((a,x)=>a+x.delta,0),ledger,tags:d.tags[c.memberId]||[],requests:req,activities:events.map(e=>{let x=e.roster.find(x=>x.memberId===c.memberId);return {...e,eventId:e.id,group:x.group,consent:x.consent,captureRevoked:!!x.captureRevoked,photos:context(token).parent?(x.photos||[]).filter(p=>['approved','normal','select'].includes(p.status)):x.photos}}),reports:events.flatMap(e=>{let x=e.roster.find(x=>x.memberId===c.memberId);return x.report&& (token===role.staff||x.report.published)?[{...x.report,eventId:e.id,date:e.date,title:e.title}]:[]})}
   }))
  }
+// MEIDE_BATCH_REPORT_V1. Demo-only state operations. No remote AI/API call.
+function reportBatchAction(a,q,e,ctx){
+ const reject=msg=>{throw Error(msg)};
+ if(!ctx.staff)reject('需要管理员权限');
+ if(!e)reject('活动不存在');
+ const rFor=memberId=>e.roster.find(c=>c.memberId===memberId);
+ const version=c=>String(c.report?.reviewVersion||'');
+ const templates=e.reportTemplates||[];
+ const scrub=(v)=>{let t=String(v||'');for(const member of e.roster)if(member.name)t=t.split(member.name).join('{name}');return t.replace(/\b[0-9]{7,}\b/g,'[已隐去]').replace(/\b\S+@\S+\b/g,'[已隐去]')};
+ const batch=e.reportBatch;
+ const current=()=>{if(!batch||q.batchId!==batch.id)reject('当前批次已变化，请重新导出');for(const x of batch.members){const c=rFor(x.memberId);if(!c||c.report?.published||version(c)!==x.version)reject('初审记录有变化，请重新导出')};return batch;};
+ if(a==='report_first_review'){
+  const c=rFor(q.memberId);if(!c?.report||c.report.published||!String(c.report.comment||'').trim())reject('请先提交有效的观察记录');
+  if(templates.length<2)reject('请先建立至少两套活动模板');
+  const t=templates.find(t=>t.id===q.templateId)||templates[0];
+  c.report={...c.report,templateId:t.id,templateText:t.body,stage:'reviewed',reviewVersion:crypto.randomUUID(),reviewedAt:new Date().toISOString()};return {ok:true};
+ }
+ if(a==='report_batch_export'){
+  if(templates.length<2)reject('请先提交至少两套模板');
+  const eligible=e.roster.filter(c=>c.report?.stage==='reviewed'&&!c.report.published);if(!eligible.length)reject('没有已初审、尚未发布的报告');
+  const b={id:crypto.randomUUID(),members:eligible.map((c,i)=>({key:'R'+String(i+1).padStart(3,'0'),memberId:c.memberId,version:version(c)})),templates:JSON.stringify(templates),createdAt:new Date().toISOString()};e.reportBatch=b;
+  const payload={schema:'meide-report-batch-v1',batchId:b.id,event:{title:e.title,date:e.date},instructions:'仅润色实际观察和建议。用{name}作为姓名占位，不编造事实、名次或评价，不改变记录顺序、编号、积分、分数；输出 {schema,batchId,reports:[{key,comment,advice}]}。',reports:b.members.map(m=>{const c=rFor(m.memberId),r=c.report;return {key:m.key,template:scrub(r.templateText),group:scrub(c.group),scores:r.scores,points:(e.entries||[]).filter(x=>x.memberId===m.memberId&&!x.reversed).reduce((t,x)=>t+Number(x.delta),0),observation:scrub(r.comment),advice:scrub(r.advice)}})};
+  return {ok:true,payload};
+ }
+ if(a==='report_batch_import'){
+  const b=current();if(b.templates!==JSON.stringify(templates))reject('模板已变化，请重新导出');
+  if(!Array.isArray(q.reports)||q.reports.length!==b.members.length)reject('报告数量不匹配');
+  const keys=new Set();for(const x of q.reports){if(!b.members.some(m=>m.key===x.key)||keys.has(x.key)||typeof x.comment!=='string'||!x.comment.trim()||x.comment.length>500||typeof x.advice!=='string'||x.advice.length>500)reject('报告编号、观察或建议格式不正确');keys.add(x.key)}
+  b.results=q.reports.map(r=>({key:r.key,comment:r.comment.trim(),advice:r.advice.trim()}));b.finalReviewedAt=null;return {ok:true};
+ }
+ if(a==='report_batch_review'){
+  const b=current();if(!b.results||b.templates!==JSON.stringify(templates))reject('尚未导入当前批次');
+  return {ok:true,batchId:b.id,reports:b.members.map(m=>{const c=rFor(m.memberId),result=b.results.find(r=>r.key===m.key);return {key:m.key,name:c.name,raw:c.report.comment,comment:result.comment,advice:result.advice,template:c.report.templateText,scores:c.report.scores,group:c.group}})};
+ }
+ if(a==='report_batch_publish'){
+  const b=current();if(!b.results||b.templates!==JSON.stringify(templates))reject('尚未导入当前批次');
+  if(q.confirm!==true||!Array.isArray(q.reviewedKeys)||q.reviewedKeys.length!==b.members.length||new Set(q.reviewedKeys).size!==b.members.length||!b.members.every(m=>q.reviewedKeys.includes(m.key)))reject('请逐份复核后再发布');
+  for(const m of b.members){const c=rFor(m.memberId),v=b.results.find(r=>r.key===m.key);const name=s=>s.split('{name}').join(c.name||'孩子');c.report={...c.report,rawComment:c.report.comment,comment:name(v.comment),advice:name(v.advice),stage:'published',published:true,polishMode:'external-batch-reviewed',publishedAt:new Date().toISOString()};}
+  delete e.reportBatch;return {ok:true,published:b.members.length};
+ }
+ reject('未知报告操作');
+}
+
  async function request(path,p={},signin=false,token='') {
   let d=read();
   if(path.startsWith('/auth/')){
@@ -174,8 +217,9 @@
   else if(a==='confirm_service'){admin();e.confirmed=true;e.points=5;let v=e.assignments.find(x=>x.username===q.username);if(v)v.confirmed=true;d.volunteerPoints+=5;d.volunteerLedger.push({delta:5,reason:'确认演示服务',at:now()})}
   else if(a==='points'||a==='game'){staff();if(!e||!c)fail('请先签到');e.entries.push({id:id(),memberId:q.memberId,delta:a==='game'?-q.cost:q.delta,reason:q.reason||q.item,at:now(),reversed:false})}
   else if(a==='reverse'){admin();let r=e.entries.find(x=>x.id===q.entryId);if(r)r.reversed=true}
+  else if(['report_first_review','report_batch_export','report_batch_import','report_batch_review','report_batch_publish'].includes(a)){const result=reportBatchAction(a,q,e,ctx);write(d);return result}
   else if(a==='save_report_templates'){admin();if(!e)fail('找不到活动');if(!Array.isArray(q.templates)||q.templates.length<2||q.templates.some(t=>!t.label||!t.body||String(t.body).length>1000))fail('请填写两套完整模板');e.reportTemplates=q.templates.map(t=>({id:String(t.id),label:String(t.label),body:String(t.body)}))}
-  else if(a==='report'){staff();if(!c)fail('请先签到');if(q.published&&!ctx.staff)fail('需管理员审核发布');c.report={scores:q.scores,comment:q.comment,advice:q.advice||'',published:!!q.published,eventId:e.id,title:e.title,date:e.date,...(q.templateText?{templateText:String(q.templateText),templateId:q.templateId}:c.report?.templateText?{templateText:c.report.templateText,templateId:c.report.templateId}:{}),...(q.polishMode?{polishMode:q.polishMode}:{})}}
+  else if(a==='report'){staff();if(!c)fail('请先签到');if(q.published||c.report?.published)fail('请通过批量复核发布');c.report={stage:'submitted',scores:q.scores,comment:q.comment,advice:q.advice||'',published:!!q.published,eventId:e.id,title:e.title,date:e.date,...(q.templateText?{templateText:String(q.templateText),templateId:q.templateId}:c.report?.templateText?{templateText:c.report.templateText,templateId:c.report.templateId}:{}),...(q.polishMode?{polishMode:q.polishMode}:{})}}
   else if(a==='consent'){parent();if(!c||!family(d,token).children.some(x=>x.memberId===q.memberId))fail('没有该演示活动');c.consent=!!q.consent;c.captureRevoked=!q.consent}
   else if(a==='photo'){staff();if(!c)fail('未找到本场孩子');let i=id();d.photos[i]=q.data;c.photos.push({id:i,status:'pending'})}
   else if(a==='image'){const image=d.photos[q.photoId];if(!image)fail('暂无演示照片');if(ctx.staff||ctx.volunteer){const authorized=d.events.some(ev=>ev.roster.some(rr=>(rr.photos||[]).some(ph=>ph.id===q.photoId&&ph.status!=='rejected')));if(!authorized)fail('没有本场演示照片')}if(ctx.parent){const own=new Set(family(d,token).children.map(x=>x.memberId));const visible=d.events.some(ev=>ev.roster.some(rr=>own.has(rr.memberId)&&(rr.photos||[]).some(ph=>ph.id===q.photoId&&['approved','normal','select'].includes(ph.status))));if(!visible)fail('没有可查看的演示照片')}return {data:image}}
