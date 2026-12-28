@@ -1,0 +1,64 @@
+name: Event group entry and mobile regression candidate
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/event-group-test.yml','cloudbase/release/event-group-v1-candidate.sql','cloudbase/member/patch-event-group-v1.py','cloudbase/tests/member-event-group*']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: synthetic-test-only
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify legacy feature and migration behavior without production access
+        run: |
+          set -euo pipefail
+          pg="${{ job.services.postgres.id }}"
+          cat cloudbase/tests/member-auth-stub.sql cloudbase/migrations/20261209034539_init_meide_scoreboard.sql cloudbase/migrations/2026121109*.sql cloudbase/tests/member-permissions.sql cloudbase/migrations/20261216090000_member_operations.sql cloudbase/migrations/20261216090100_member_dashboard.sql cloudbase/migrations/20261216090200_member_work.sql cloudbase/tests/member-work.sql | docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1
+          cat cloudbase/release/report-batch-v1-candidate.sql cloudbase/tests/member-report-batch-v1.sql | docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1
+
+          cat cloudbase/release/volunteer-role-v2-candidate.sql cloudbase/tests/member-role-v2.sql | docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1
+
+          cat cloudbase/release/points-batch-candidate.sql cloudbase/tests/member-points-batch.sql | docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1
+
+          cat cloudbase/release/event-group-v1-candidate.sql cloudbase/tests/member-event-group.sql | docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Download current publicly served demo interface (no real data)
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/meide-demo/demo
+          for part in member member-admin volunteer; do
+            mkdir -p "/tmp/meide-demo/demo/$part"
+            curl -fsSL --max-time 30 "https://wuhanmeide.com/demo/$part/start.html?run=$GITHUB_RUN_ID" -o "/tmp/$part.orig"
+            if [ "$part" = member ]; then cp "/tmp/$part.orig" "/tmp/meide-demo/demo/$part/start.html"; else
+            python3 cloudbase/member/patch-event-group-v1.py "/tmp/$part.orig" "/tmp/meide-demo/demo/$part/start.html" ui; fi
+          done
+          curl -fsSL --max-time 30 "https://wuhanmeide.com/demo/demo-api-single-v3.js?run=$GITHUB_RUN_ID" -o /tmp/api.orig
+          curl -fsSL --max-time 30 "https://wuhanmeide.com/demo/config.js?run=$GITHUB_RUN_ID" -o /tmp/meide-demo/demo/config.js
+          python3 cloudbase/member/patch-event-group-v1.py /tmp/api.orig /tmp/meide-demo/demo/demo-api-single-v3.js api
+          node --check /tmp/meide-demo/demo/demo-api-single-v3.js
+      - run: npm install --no-save --no-package-lock playwright
+      - run: npx playwright install --with-deps chromium
+      - run: NODE_PATH="$PWD/node_modules" node cloudbase/tests/member-event-group-browser.cjs /tmp/meide-demo
