@@ -1,0 +1,71 @@
+name: Verify and publish fresh check-in entries
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: [".github/workflows/family-checkin-fresh-entry.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: family-checkin-fresh-entry
+  cancel-in-progress: false
+jobs:
+  fresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      ORIGIN: https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com
+      SITE: https://wuhanmeide.com
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "20"
+      - name: Compare origin and official-domain pages without touching existing paths
+        run: |
+          set -euo pipefail
+          mkdir -p fresh
+          for pair in "$ORIGIN/domain-main-v2/member/index.html|origin-live" "$ORIGIN/demo/member/start.html|origin-demo" "$SITE/v2/member/index.html|domain-live" "$SITE/demo/member/start.html|domain-demo"; do
+            url="${pair%|*}"; id="${pair##*|}"
+            curl -fSs --retry 2 -H 'Cache-Control: no-cache' "$url?fresh=$GITHUB_RUN_ID" -o "$id.html"
+            printf '%s feedback marker: ' "$id"; grep -c 'meide-family-checkin-feedback-v1' "$id.html" || true
+            sha256sum "$id.html"
+          done
+          python - <<'PY'
+          from pathlib import Path
+          patch=Path('cloudbase/member/checkin-feedback.js').read_text()
+          old="familyAction('会员码','code',()=>sheet('会员码',codeCard(c.memberCode),hint('仅向本场活动工作人员出示。')))"
+          new="familyAction('会员码','code',()=>openMemberCodeWithFeedback(c))"
+          for role in ('live','demo'):
+              s=Path('domain-'+role+'.html').read_text()
+              if 'meide-family-checkin-feedback-v1' not in s:
+                  assert s.count(old)==1 and s.count('function codeCard(code){')==1
+                  s=s.replace(old,new,1).replace('function codeCard(code){',patch+'\nfunction codeCard(code){',1)
+              assert s.count(new)==1
+              assert s.count('meide-family-checkin-feedback-v1')==1
+              if role=='live':
+                  assert 'const PORTAL = "family";' in s and 'const DEMO = false' in s
+              else:
+                  assert 'demo-' in s and '/demo/' in s
+              Path('fresh/'+role+'.html').write_text(s)
+          PY
+          node cloudbase/tests/checkin-feedback.cjs cloudbase/member/checkin-feedback.js
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Publish two new versioned family entry filenames only
+        run: |
+          set -euo pipefail
+          npx --no-install tcb hosting deploy fresh/demo.html demo/member/checkin-20261228.html -e "$TCB_ENV_ID"
+          npx --no-install tcb hosting deploy fresh/live.html domain-main-v2/member/checkin-20261228.html -e "$TCB_ENV_ID"
+      - name: Verify fresh entry bytes and original privacy guard
+        run: |
+          set -euo pipefail
+          curl -fSs --retry 5 --retry-all-errors --retry-delay 3 "$SITE/demo/member/checkin-20261228.html" -o /tmp/demo
+          curl -fSs --retry 5 --retry-all-errors --retry-delay 3 "$SITE/v2/member/checkin-20261228.html" -o /tmp/live
+          cmp fresh/demo.html /tmp/demo
+          cmp fresh/live.html /tmp/live
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$SITE/public-api/children?page=1&pageSize=1")" = 401
+          echo 'PASS: fresh demo and production family entries verified; existing routes unchanged.'
