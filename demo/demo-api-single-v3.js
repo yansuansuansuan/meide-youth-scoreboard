@@ -54,9 +54,48 @@
    }
    d.seedCrowdV1=true;write(d);return d;
  }
- function read(){try{return ensureDemoRoster(seed(JSON.parse(localStorage.getItem(KEY))||init()))}catch{return ensureDemoRoster(seed(init()))}}
+ // MEIDE_VOLUNTEER_DEMO_V2: two demo activities, volunteer directory, and existing role-specific service formula.
+ function seedVolunteerDemo(d){
+  if(d.volunteerDemoV2)return d;
+  const ongoing=d.events.find(e=>e.title==='社会实践体验课'&&!e.closed),past=d.events.find(e=>e.id==='demo-seeded-history-1');
+  if(!ongoing||!past)return d;
+  const names=['演示志愿者','小林','小周','小陈','小许','小姚','小孟','小吴','小何','小郑','小李','小宋','小蔡','小唐','小方'];
+  const gr=['红组','红组','黄组','黄组','蓝组','蓝组','绿组','绿组','紫组','紫组'];
+  const people=names.map((name,i)=>({name,username:i===0?PHONE:'volunteer_'+String(i+1).padStart(2,'0'),role:i<10?'lead':i<12?'sign':'stall',group:gr[i]||''}));
+  d.volunteerDirectory=people.map(v=>({name:v.name,username:v.username}));
+  for(const e of [ongoing,past]){
+   if(e===past){
+    const crowd=d.families.find(f=>f.id==='seed-crowd-family');
+    for(const [i,c] of (crowd?.children||[]).entries()){
+     if(!e.roster.some(x=>x.memberId===c.memberId)){
+      e.roster.push({id:c.memberId,memberId:c.memberId,name:c.name,group:gr[i*2]||'红组',attended:true,consent:true,photos:[],report:{scores:{participation:5,responsibility:4,cooperation:5,communication:4,empathy:5,reflection:4},comment:'主动参与小组公益实践，与伙伴共同完成任务。',advice:'分享今天的一次善意行动。',published:true,author:people[Math.min(i*2,8)].username}});
+      e.entries.push({id:'past-demo-ledger-'+i,memberId:c.memberId,delta:12+i,reason:'冬日暖心公益实践（演示）',at:e.date+'T03:00:00Z',reversed:false});
+     }
+    }
+    const own=e.roster.find(x=>x.memberId===old.memberId);if(own?.report)own.report.author=PHONE;
+    // Assign completed volunteer roles from the demonstration roster; not real attendees.
+    e.summary='小导游礼仪与双语表达培训、关爱自闭症儿童公益义卖、分组协作与成长复盘。';
+   }
+   e.assignments=people.map(v=>({...v,confirmed:e===past,points:0,balance:0}));
+   for(const v of e.assignments){
+    if(!v.confirmed)continue;
+    if(v.role==='lead'){const assigned=e.roster.filter(c=>c.group===v.group);v.points=5+assigned.length+2*assigned.filter(c=>c.report?.published&&c.report.author===v.username).length}
+    else if(v.role==='sign'){v.points=Math.round((10+e.roster.length/20)*100)/100}
+    else v.points=15;
+    v.balance=v.points;
+   }
+   const own=e.assignments.find(v=>v.username===PHONE);e.role=own.role;e.group=own.group;e.confirmed=own.confirmed;e.points=own.points;
+  }
+  const earned=past.assignments.find(v=>v.username===PHONE).points;
+  if(!d.volunteerLedger.some(x=>x.id==='demo-winter-vol-service'))d.volunteerLedger.push({id:'demo-winter-vol-service',eventId:past.id,delta:earned,reason:'志愿服务 · '+past.title,at:past.date+'T09:00:00Z'});
+  d.volunteerPoints=d.volunteerLedger.reduce((n,x)=>n+Number(x.delta||0),0);
+  // Keep previous local test events and family histories; hide them from the initial staff/volunteer activity selectors.
+  d.demoHiddenEvents=d.events.filter(e=>e.id!==ongoing.id&&e.id!==past.id).map(e=>e.id);
+  d.volunteerDemoV2=true;write(d);return d;
+ }
+ function read(){try{return seedVolunteerDemo(ensureDemoRoster(seed(JSON.parse(localStorage.getItem(KEY))||init())))}catch{return seedVolunteerDemo(ensureDemoRoster(seed(init())))}}
  function write(d){localStorage.setItem(KEY,JSON.stringify(d))}
- if(!localStorage.getItem(KEY))write(ensureDemoRoster(seed(init())));else read();
+ if(!localStorage.getItem(KEY))write(seedVolunteerDemo(ensureDemoRoster(seed(init()))));else read();
  function fail(m){throw new Error(m)}
  const copy=o=>JSON.parse(JSON.stringify(o));
  const phoneOf=x=>String(x||'').replace(/^\+86\s*/,'');
@@ -110,7 +149,7 @@
   const a=p.p_action,q=p.p_data||{},e=d.events.find(x=>x.id===q.eventId),c=e?.roster.find(r=>r.memberId===q.memberId);
   const all=d.families.flatMap(f=>f.children);
   const admin=()=>{if(!ctx.staff)fail('需要演示管理员权限')}, staff=()=>{if(!(ctx.staff||ctx.volunteer))fail('需要工作人员权限')}, parent=()=>{if(!ctx.parent)fail('需要家长账号')};
-  if(a==='dashboard'){return {children:children(d,token),events:ctx.parent?[]:d.events.map(e=>({...e,role:ctx.staff?'admin':e.role})),requests:d.requests,links:d.links,volunteerRequests:d.volunteerRequests,volunteerPoints:d.volunteerPoints,volunteerLedger:d.volunteerLedger,volunteerHistory:d.events.filter(x=>x.confirmed),volunteerName:'演示志愿者'}}
+  if(a==='dashboard'){return {children:children(d,token),events:ctx.parent?[]:d.events.filter(e=>!(d.demoHiddenEvents||[]).includes(e.id)).map(e=>({...e,role:ctx.staff?'admin':e.role})),requests:d.requests,links:d.links,volunteerRequests:d.volunteerRequests,volunteerPoints:d.volunteerPoints,volunteerLedger:d.volunteerLedger,volunteerHistory:d.events.filter(x=>x.confirmed&&!(d.demoHiddenEvents||[]).includes(x.id)),volunteerName:'演示志愿者',volunteerDirectory:ctx.staff?(d.volunteerDirectory||[]):[]}}
   if(a==='directory'){admin();let fs=d.families.filter(f=>{let t=(f.parentName+f.parentContact+JSON.stringify(f.children)).toLowerCase();return !q.query||t.includes(q.query.toLowerCase())}).filter(f=>!q.grade||f.children.some(c=>c.grade===q.grade)).filter(f=>!q.school||f.children.some(c=>c.school?.includes(q.school))).filter(f=>!q.ageBand||f.children.some(c=>c.ageBand===q.ageBand));return {families:fs.map(f=>({...f,activityCount:d.events.filter(e=>e.roster.some(c=>f.children.some(k=>k.memberId===c.memberId))).length,lastActivityDate:today()})).slice(q.offset||0,(q.offset||0)+50),total:fs.length}}
   if(a==='create_event'){admin();let newObj={...mkEvent(q.title,q.date,q.venue),...q};d.events.unshift(newObj);write(d);return {id:newObj.id}}
   if(a==='lookup'){staff();let x=all.find(c=>c.memberCode===q.code);if(!x)fail('未找到该演示会员编号');let r=e?.roster.find(r=>r.memberId===x.memberId);return {name:x.name,attended:!!r,group:r?.group||''}}
@@ -118,6 +157,7 @@
   else if(a==='temporary'){staff();let x={id:id(),code:'T-'+id().replaceAll('-','').toUpperCase().slice(0,32),name:q.name,group:q.group,eventId:q.eventId};d.temp.push(x);write(d);return {code:x.code}}
   else if(a==='link'){parent();let t=d.temp.find(x=>x.code===q.code);if(!t)fail('没有此演示临时编号');d.links.push({id:id(),memberId:q.memberId,name:all.find(x=>x.memberId===q.memberId)?.name,temporaryName:t.name,group:t.group,title:d.events.find(e=>e.id===t.eventId)?.title,date:today(),eventId:t.eventId,status:'pending'})}
   else if(a==='link_status'){admin();let l=d.links.find(x=>x.id===q.linkId);if(l){l.status=q.status;if(q.status==='approved'){let ev=d.events.find(e=>e.id===l.eventId);if(ev&&!ev.roster.some(x=>x.memberId===l.memberId))ev.roster.push({id:l.memberId,memberId:l.memberId,name:l.name,group:l.group,attended:true,consent:false,photos:[],report:null})}}}
+  else if(a==='self_assign'){if(!ctx.volunteer||!e||e.closed)fail('只能调整本人未结束的演示活动岗位');const v=e.assignments.find(x=>x.username===PHONE);if(!v||v.confirmed)fail('服务确认后不能自行调整岗位');if(!['lead','sign','stall'].includes(q.role))fail('请选择岗位');if(q.role==='lead'&&!q.group)fail('请选择小组');v.role=q.role;v.group=q.role==='lead'?q.group:'';e.role=v.role;e.group=v.group;}
   else if(a==='assign'){admin();if(!e)fail('找不到活动');e.assignments=e.assignments.filter(x=>x.username!==q.username);if(q.role!=='remove'){e.assignments.push({username:q.username,role:q.role,group:q.group||'',confirmed:false,points:0,balance:d.volunteerPoints});e.role=q.role;e.group=q.group||''}}
   else if(a==='confirm_service'){admin();e.confirmed=true;e.points=5;let v=e.assignments.find(x=>x.username===q.username);if(v)v.confirmed=true;d.volunteerPoints+=5;d.volunteerLedger.push({delta:5,reason:'确认演示服务',at:now()})}
   else if(a==='points'||a==='game'){staff();if(!e||!c)fail('请先签到');e.entries.push({id:id(),memberId:q.memberId,delta:a==='game'?-q.cost:q.delta,reason:q.reason||q.item,at:now(),reversed:false})}

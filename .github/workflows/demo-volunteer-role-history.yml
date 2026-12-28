@@ -1,0 +1,64 @@
+name: Demo volunteer role directory and service history
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/demo-volunteer-role-history.yml']
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [demo/demo-api-single-v3.js, demo/member-admin/start.html, demo/volunteer/start.html]
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      TARGET: ${{ matrix.target }}
+      ORIGIN: https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com
+      SITE: https://wuhanmeide.com
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Create only the scoped demo changes
+        run: |
+          set -euo pipefail
+          curl -fsSL --max-time 30 "$ORIGIN/$TARGET?run=$GITHUB_RUN_ID" -o /tmp/orig
+          if [[ "$TARGET" == *.js ]]; then
+            grep -q MEIDE_DEMO_ROSTER_V1 /tmp/orig
+            cp demo/demo-api-single-v3.js /tmp/new.js
+            node --check /tmp/new.js
+            grep -q MEIDE_VOLUNTEER_DEMO_V2 /tmp/new.js
+            echo /tmp/new.js > /tmp/file
+          else
+            python3 cloudbase/member/patch-volunteer-demo.py /tmp/orig /tmp/new.html
+            python3 - <<'PY'
+          import re,pathlib,subprocess
+          s=pathlib.Path('/tmp/new.html').read_text()
+          m=[x for x in re.findall(r'<script(?:\s[^>]*)?>([\s\S]*?)</script>',s,re.I) if 'MEIDE_VOLUNTEER_DEMO_UI_V2' in x]
+          assert len(m)==1
+          pathlib.Path('/tmp/check.js').write_text(m[0])
+          subprocess.run(['node','--check','/tmp/check.js'],check=True)
+          PY
+            echo /tmp/new.html > /tmp/file
+          fi
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Deploy and verify exactly one demo file
+        run: |
+          file=$(cat /tmp/file)
+          timeout 75 npx --no-install tcb hosting deploy "$file" "$TARGET" -e "$TCB_ENV_ID"
+          curl -fsSL --max-time 25 "$ORIGIN/$TARGET" -o /tmp/verified
+          cmp "$file" /tmp/verified
+          timeout 60 npx --no-install tcb gateway cache purge "$SITE/$TARGET" -d wuhanmeide.com -e "$TCB_ENV_ID" -t url -y -w --json || true
+          for i in $(seq 1 6); do
+            if curl -fsSL --max-time 20 "$SITE/$TARGET" -o /tmp/public && cmp -s "$file" /tmp/public; then echo "Verified $TARGET"; exit 0; fi
+            sleep 4
+          done
+          exit 1
