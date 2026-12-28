@@ -1,0 +1,87 @@
+name: Publish verified classified and group photo workflow
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/photo-classification-release.yml']
+permissions:
+  contents: read
+concurrency:
+  group: meide-classified-photo-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      TCB_COMMAND: npx --no-install tcb
+      ORIGIN: https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com
+      SITE: https://wuhanmeide.com
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Patch current published pages, retaining previous functions
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/group
+          for kind in live demo; do
+            for part in member-admin volunteer; do
+              if [ "$kind" = live ]; then target="domain-main-v2/$part/index.html"; else target="demo/$part/start.html"; fi
+              curl -fsSL --max-time 30 "$ORIGIN/$target?run=$GITHUB_RUN_ID" -o "/tmp/group/$kind-$part.orig"
+              python3 cloudbase/member/patch-photo-classification-v1.py "/tmp/group/$kind-$part.orig" "/tmp/group/$kind-$part.html" ui
+            done
+          done
+          curl -fsSL --max-time 30 "$ORIGIN/demo/demo-api-single-v3.js?run=$GITHUB_RUN_ID" -o /tmp/group/api.orig
+          python3 cloudbase/member/patch-photo-classification-v1.py /tmp/group/api.orig /tmp/group/api.js api
+          node --check /tmp/group/api.js
+          node cloudbase/tests/member-photo-classification-demo.cjs /tmp/group/api.js
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Apply isolated-tested additive schema and protect historic data
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,pathlib,sys
+          sys.path.insert(0,'cloudbase')
+          from run_migrations import execute,query_object,sql
+          body=pathlib.Path('cloudbase/release/photo-classification-v1-candidate.sql').read_text(); checksum=hashlib.sha256(body.encode()).hexdigest(); version='20261228091000_photo_classification_v1'
+          q="""SELECT jsonb_build_object('prior',to_regprocedure('public.member_work_before_ranks_v1(text,jsonb)') IS NOT NULL,'table',to_regclass('public.mdx_photo_assets') IS NOT NULL,'fn',to_regprocedure('public.member_work_before_photo_types_v1(text,jsonb)') IS NOT NULL,'tracking',to_regclass('public.cloudbase_schema_migrations') IS NOT NULL)"""
+          pre=query_object(q);assert pre['prior'] and pre['tracking'],pre
+          if pre['table'] or pre['fn']:
+           rec=query_object('SELECT jsonb_build_object(\'checksum\',checksum) FROM public.cloudbase_schema_migrations WHERE version='+sql(version));assert pre['table'] and pre['fn'] and rec and rec['checksum']==checksum
+          else:
+           guard="""CREATE TEMP TABLE mdx_group_preserve ON COMMIT DROP AS SELECT (SELECT md5(coalesce(string_agg(md5(to_jsonb(x)::text),'' ORDER BY x.id),'')) FROM public.mdx_events x) events,(SELECT count(*) FROM public.mdx_attendance) records,(SELECT md5(coalesce(string_agg(md5((to_jsonb(x)-'asset_id')::text),'' ORDER BY x.id),'')) FROM public.mdx_photos x) photos,(SELECT md5(coalesce(string_agg(coalesce(round(public.mdx_service(x.event_id,x.uid),2)::text,''),',' ORDER BY x.event_id,x.uid),'')) FROM public.mdx_staff x) volunteer_points,(SELECT count(*) FROM public.mdx_book) entries;"""
+           verify="""DO $$ BEGIN IF EXISTS(SELECT FROM mdx_group_preserve p WHERE p.events IS DISTINCT FROM (SELECT md5(coalesce(string_agg(md5(to_jsonb(x)::text),'' ORDER BY x.id),'')) FROM public.mdx_events x) OR p.records<>(SELECT count(*) FROM public.mdx_attendance) OR p.photos IS DISTINCT FROM (SELECT md5(coalesce(string_agg(md5((to_jsonb(x)-'asset_id')::text),'' ORDER BY x.id),'')) FROM public.mdx_photos x) OR p.volunteer_points IS DISTINCT FROM (SELECT md5(coalesce(string_agg(coalesce(round(public.mdx_service(x.event_id,x.uid),2)::text,''),',' ORDER BY x.event_id,x.uid),'')) FROM public.mdx_staff x) OR p.entries<>(SELECT count(*) FROM public.mdx_book)) THEN RAISE EXCEPTION 'Historical data changed'; END IF; END $$;"""
+           execute("BEGIN; SET TRANSACTION ISOLATION LEVEL REPEATABLE READ; SET LOCAL lock_timeout='5s'; "+guard+"\n"+body+"\n"+verify+"\nINSERT INTO public.cloudbase_schema_migrations(version,checksum) VALUES("+sql(version)+","+sql(checksum)+"); COMMIT;")
+          perm=query_object("""SELECT jsonb_build_object('anon_exec',has_function_privilege('anon','public.member_work(text,jsonb)','EXECUTE'),'auth_exec',has_function_privilege('authenticated','public.member_work(text,jsonb)','EXECUTE'),'old_exec',has_function_privilege('authenticated','public.member_work_before_photo_types_v1(text,jsonb)','EXECUTE'),'table_access',has_table_privilege('authenticated','public.mdx_photo_assets','SELECT'))""")
+          assert perm=={'anon_exec':False,'auth_exec':True,'old_exec':False,'table_access':False},perm
+          print('PASS new photo types and preserved existing photo/attendance and volunteer points history')
+          PY
+      - name: Deploy demo isolated API and both staff portals, then formal portals
+        run: |
+          set -euo pipefail
+          deploy(){
+            local file="$1" target="$2" public="$3" alias="${4:-}"
+            timeout 85 npx --no-install tcb hosting deploy "$file" "$target" -e "$TCB_ENV_ID"
+            curl -fsSL --max-time 25 "$ORIGIN/$target?check=$GITHUB_RUN_ID" -o /tmp/group/verified
+            cmp "$file" /tmp/group/verified
+            routes=("$SITE$public"); [ -z "$alias" ] || routes+=("$SITE$alias")
+            timeout 60 npx --no-install tcb gateway cache purge "${routes[@]}" -d wuhanmeide.com -e "$TCB_ENV_ID" -t url -y -w --json || true
+            for i in $(seq 1 6); do
+              ok=1; for u in "${routes[@]}"; do curl -fsSL --max-time 20 "$u" -o /tmp/group/public && cmp -s "$file" /tmp/group/public || ok=0; done
+              if [ "$ok" = 1 ]; then echo "Verified $public"; return 0; fi
+              sleep 4
+            done
+            return 1
+          }
+          deploy /tmp/group/api.js demo/demo-api-single-v3.js /demo/demo-api-single-v3.js
+          for part in member-admin volunteer; do
+            deploy "/tmp/group/demo-$part.html" "demo/$part/start.html" "/demo/$part/start.html"
+            deploy "/tmp/group/live-$part.html" "domain-main-v2/$part/index.html" "/v2/$part/index.html" "/v2/$part/"
+          done
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$SITE/public-api/children?page=1&pageSize=1")" = 401
