@@ -86,5 +86,11 @@ function editor(newFamily){""")
 @media(max-width:600px){.family .family-name{column-gap:10px;flex-wrap:wrap}.demo-profile-avatar{width:54px;height:54px}.family .family-name p{padding-left:10px}}
 </style></head>""")
     assert "demoProfileAvatar(c.memberId" in s
+    # Apply the original YaYa default to generated demo profile headers too.
+    avatar_patch = Path('cloudbase/member/default-yaya-avatar.js').read_text(encoding='utf-8')
+    s=s.replace("box('family-name',demoProfileAvatar(c.memberId==='demo-child-a'?'avatar_girl1.png':'default-avatar.svg','插画头像'),h(c.name),hint(", "box('family-name',yayaDefaultAvatar(),h(c.name),hint(",1)
+    s=s.replace("demoProfileAvatar('default-avatar.svg','演示家长插画头像')","yayaDefaultAvatar()",1)
+    s=s.replace('function home(){',avatar_patch+'\nfunction home(){',1)
+    assert 'meide-yaya-default-avatar-v1' in s and "box('family-name',yayaDefaultAvatar()" in s
     p.write_text(s,encoding='utf-8')
     print('Patched',p)

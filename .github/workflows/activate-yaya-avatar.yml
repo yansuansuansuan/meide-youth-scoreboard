@@ -1,0 +1,94 @@
+name: Publish original YaYa default family avatar
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: [".github/workflows/activate-yaya-avatar.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: meide-yaya-avatar
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      SITE: https://wuhanmeide.com
+      ORIGIN: https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "20"
+      - name: Read the currently published family portals then patch only the empty avatar presentation
+        run: |
+          set -euo pipefail
+          mkdir -p original patched
+          curl -fsS --retry 3 --max-time 25 "$ORIGIN/domain-main-v2/member/index.html?avatar=$GITHUB_RUN_ID" -o original/live.html
+          curl -fsS --retry 3 --max-time 25 "$ORIGIN/demo/member/start.html?avatar=$GITHUB_RUN_ID" -o original/demo.html
+          node --check cloudbase/member/default-yaya-avatar.js
+          python3 cloudbase/member/patch-default-avatar.py cloudbase/member/default-yaya-avatar.js live original/live.html patched/live.html demo original/demo.html patched/demo.html
+          python3 - <<'PY'
+          import subprocess
+          from pathlib import Path
+          from html.parser import HTMLParser
+          class Scripts(HTMLParser):
+              def __init__(self): super().__init__(); self.ins=False; self.s=[]; self.c=''
+              def handle_starttag(self,t,a):
+                  if t=='script' and not dict(a).get('src'): self.ins=True; self.c=''
+              def handle_data(self,d):
+                  if self.ins: self.c+=d
+              def handle_endtag(self,t):
+                  if t=='script' and self.ins: self.s.append(self.c); self.ins=False
+          for role in ('live','demo'):
+              p=Scripts(); p.feed(Path('patched/'+role+'.html').read_text())
+              for i,script in enumerate(p.s):
+                  f=Path('/tmp')/(role+str(i)+'.js'); f.write_text(script)
+                  subprocess.run(['node','--check',str(f)],check=True)
+          PY
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Confirm origin has not changed during preflight
+        run: |
+          set -euo pipefail
+          curl -fsS --max-time 25 "$ORIGIN/domain-main-v2/member/index.html?preflight=$GITHUB_RUN_ID" -o /tmp/live-check
+          curl -fsS --max-time 25 "$ORIGIN/demo/member/start.html?preflight=$GITHUB_RUN_ID" -o /tmp/demo-check
+          cmp original/live.html /tmp/live-check
+          cmp original/demo.html /tmp/demo-check
+      - name: Publish only the two family portal HTML objects
+        run: |
+          set -euo pipefail
+          npx --no-install tcb hosting deploy patched/demo.html demo/member/start.html -e "$TCB_ENV_ID"
+          npx --no-install tcb hosting deploy patched/live.html domain-main-v2/member/index.html -e "$TCB_ENV_ID"
+      - name: Verify exact origin bytes and purge exact normal entry URLs
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 15); do
+            curl -fsS --max-time 20 "$ORIGIN/domain-main-v2/member/index.html?verified=$GITHUB_RUN_ID-$i" -o /tmp/live-final || true
+            curl -fsS --max-time 20 "$ORIGIN/demo/member/start.html?verified=$GITHUB_RUN_ID-$i" -o /tmp/demo-final || true
+            if cmp -s patched/live.html /tmp/live-final && cmp -s patched/demo.html /tmp/demo-final; then break; fi
+            test "$i" -lt 15
+            sleep 4
+          done
+          npx --no-install tcb gateway cache purge "$SITE/v2/member/" "$SITE/v2/member/index.html" "$SITE/member/" "$SITE/member/index.html" "$SITE/demo/member/start.html" -d wuhanmeide.com -e "$TCB_ENV_ID" -t url -y -w --json
+      - name: Verify actual normal URLs, signup/demo, check-in and anonymous guard
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 20); do
+            ok=1
+            for route in /v2/member/ /v2/member/index.html /demo/member/start.html; do
+              if curl -fsSL --max-time 15 "$SITE$route" -o /tmp/page && grep -q 'meide-yaya-default-avatar-v1' /tmp/page && grep -Fq "box('family-name',yayaDefaultAvatar(),h(c.name)" /tmp/page && grep -q 'meide-family-checkin-feedback-v1' /tmp/page; then echo "OK $route"; else ok=0; fi
+            done
+            if [ "$ok" = 1 ]; then
+              for route in / /stars/ /demo/ai-start.html /demo/volunteer/start.html /v2/volunteer/ /v2/member-admin/; do curl -fsSL --max-time 20 "$SITE$route" -o /dev/null; done
+              test "$(curl -sS -o /dev/null -w '%{http_code}' "$SITE/public-api/children?page=1&pageSize=1")" = 401
+              echo 'PASS: default YaYa avatar, existing QR feedback and privacy guard intact'
+              exit 0
+            fi
+            sleep 6
+          done
+          exit 1
