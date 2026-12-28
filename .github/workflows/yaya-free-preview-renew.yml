@@ -1,0 +1,83 @@
+name: Restore expired YaYa preview within existing free-model and authorization limits
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/yaya-free-preview-renew.yml']
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Renew expired preview only, preserving paid-off provider, existing limit, model and real authentication
+        run: |
+          set -euo pipefail
+          fn=yaya-chat-api
+          cli="$PWD/node_modules/.bin/tcb"
+          mkdir -p "$PWD/functions/$fn"
+          "$cli" fn detail "$fn" --json -e "$TCB_ENV_ID" >/tmp/yaya-config
+          "$cli" fn code download "$fn" "$PWD/functions/$fn" -e "$TCB_ENV_ID" >/tmp/yaya-download-log 2>&1 || { echo "Unable to download existing function"; exit 1; }
+          python3 - <<'PY'
+          import pathlib,hashlib,json,os,re,shutil,sys
+          base=pathlib.Path('functions/yaya-chat-api')
+          files=[p for p in base.rglob('*.js') if 'node_modules' not in p.parts and '演示已结束' in p.read_text(errors='ignore')]
+          assert len(files)==1,'Expected one existing chat implementation'
+          p=files[0];s=p.read_text()
+          assert hashlib.sha256(s.encode()).hexdigest()=='f55573bc73d43985783151482582d4eb369d57f6d1369f0ed453fbfa6ad9d25d','Function changed since read-only inspection; stop'
+          old='2026-12-26T00:00:00+08:00';new='2027-01-16T00:00:00+08:00'
+          assert s.count(old)==1 and 'TOKENHUB_API_KEY' in s and '演示已结束' in s
+          # Only replace the expired demonstration date; do not change any rate/limit, prompt, API model, authentication or environment variables.
+          out=s.replace(old,new,1);assert out.replace(new,old,1)==s
+          shutil.copytree(base,'/tmp/yaya-backup')
+          p.write_text(out);print('Guarded one-date replacement; source backup held locally until verification')
+          config=json.loads(pathlib.Path('/tmp/yaya-config').read_text())
+          found=[]
+          def scan(x):
+           if isinstance(x,dict):
+            for k,v in x.items():
+             if k.lower()=='handler' and isinstance(v,str) and re.fullmatch(r'[A-Za-z0-9_.-]{1,80}',v):found.append(v)
+             else:scan(v)
+           elif isinstance(x,list):
+            for y in x:scan(y)
+          scan(config)
+          item={'name':'yaya-chat-api'}
+          if found:item['handler']=found[0]
+          pathlib.Path('cloudbaserc.json').write_text(json.dumps({'envId':os.environ['TCB_ENV_ID'],'functionRoot':'functions','functions':[item]}))
+          print('Function entry configuration preserved where present')
+          PY
+          find "functions/$fn" -name '*.js' -not -path '*/node_modules/*' -print0 | xargs -0 -n 1 node --check
+          code=$(curl -sS --max-time 15 -o /tmp/yaya-anon-before -w '%{http_code}' -H 'Content-Type: application/json' -d '{"message":"你好"}' https://wuhanmeide.com/yaya-chat-api)
+          test "$code" = 401
+          # Code-only update does not change environment variables or invoke a paid option.
+          if ! "$cli" fn code update "$fn" --deployMode zip --yes -e "$TCB_ENV_ID" >/tmp/yaya-update-log 2>&1; then echo "CloudBase rejected code-only update; no additional attempt"; exit 1;fi
+          # Confirm a free-model response from the original demo API and unchanged anonymous rejection.
+          ok=0
+          for i in 1 2 3; do
+            code=$(curl -sS --max-time 15 -o /tmp/yaya-anon-after -w '%{http_code}' -H 'Content-Type: application/json' -d '{"message":"你好"}' https://wuhanmeide.com/yaya-chat-api)
+            if [ "$code" = 401 ]; then ok=1;break;fi
+            sleep 3
+          done
+          if [ "$ok" != 1 ]; then
+            echo 'Unauthenticated guard verification failed; restoring original code'
+            rm -rf "functions/$fn";cp -a /tmp/yaya-backup "functions/$fn"
+            "$cli" fn code update "$fn" --deployMode zip --yes -e "$TCB_ENV_ID" >/tmp/yaya-restore-log 2>&1
+            exit 1
+          fi
+          code=$(curl -sS --max-time 20 -o /tmp/yaya-demo-after -w '%{http_code}' -H 'Content-Type: application/json' -d '{"message":"你好芽芽，请用一句话打招呼","demo":true}' https://wuhanmeide.com/yaya-chat-api)
+          python3 - "$code" <<'PY'
+          import json,pathlib,sys
+          code=sys.argv[1];res=json.loads(pathlib.Path('/tmp/yaya-demo-after').read_text())
+          print('Demo HTTP status:',code,'answer returned:',isinstance(res.get('reply'),str) and bool(res.get('reply').strip()))
+          assert code=='200' and isinstance(res.get('reply'),str) and res['reply'].strip(),'Preview not verified'
+          print('PASS free-model real reply, anonymous normal API still 401; existing demo guard unchanged')
+          PY
+          rm -rf /tmp/yaya-backup /tmp/yaya-config /tmp/yaya-*-log /tmp/yaya-anon-* /tmp/yaya-demo-after
