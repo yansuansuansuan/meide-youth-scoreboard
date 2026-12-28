@@ -1,0 +1,105 @@
+name: Publish growth reports, populated demo and activity recap fallback
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/growth-report-demo-data.yml']
+permissions:
+  contents: read
+concurrency:
+  group: meide-growth-report-demo-data
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        include:
+          - {kind: api, path: demo/demo-api-single-v3.js, public: /demo/demo-api-single-v3.js, hash: fba8081f4988671c5367222749e3929542cc7e6f7a4ba917bbddae5f88510500}
+          - {kind: demo, path: demo/member-admin/start.html, public: /demo/member-admin/start.html, hash: 60630ebd9ab1ab71277d81e2d16c8c6eef8bf5696528571e025ddd2aaca86fcf}
+          - {kind: demo, path: demo/volunteer/start.html, public: /demo/volunteer/start.html, hash: 60630ebd9ab1ab71277d81e2d16c8c6eef8bf5696528571e025ddd2aaca86fcf}
+          - {kind: demo, path: demo/member/start.html, public: /demo/member/start.html, hash: 958d7af3a813e65c7cb9d7a4bcd637886215fb65dcaf77085c755854a6913cea}
+          - {kind: gallery, path: demo/data/gallery.json, public: /demo/data/gallery.json, hash: none}
+          - {kind: gallery, path: domain-main-v2/data/gallery.json, public: /data/gallery.json, hash: none}
+          - {kind: live, path: domain-main-v2/member/index.html, public: /v2/member/index.html, alias: /v2/member/, hash: de8d12db85441d858275ff541d7e6a3e3c07de62a393a89eaf94c1b3fc5036fe}
+          - {kind: live, path: domain-main-v2/member-admin/index.html, public: /v2/member-admin/index.html, alias: /v2/member-admin/, hash: 8e68930899335f68a3a488deeaf72bf7a2ff924b4db963962151fcd8d3a19c28}
+          - {kind: live, path: domain-main-v2/volunteer/index.html, public: /v2/volunteer/index.html, alias: /v2/volunteer/, hash: 99e1437cbdba05c0791b07fb34b7a1d25ee1af4c0988ca4c3b9d154f7661ea54}
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      ORIGIN: https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com
+      SITE: https://wuhanmeide.com
+      KIND: ${{ matrix.kind }}
+      TARGET: ${{ matrix.path }}
+      PUBLIC: ${{ matrix.public }}
+      ALIAS: ${{ matrix.alias }}
+      EXPECT: ${{ matrix.hash }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Validate current source and build the scoped patch
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/report
+          curl -fsSL --retry 1 --max-time 30 "$ORIGIN/$TARGET?run=$GITHUB_RUN_ID" -o /tmp/report/original
+          if [ "$KIND" = gallery ]; then
+            python3 - <<'PY'
+          import json
+          d=json.load(open('/tmp/report/original'))
+          assert len(d)==2 and {v['date'] for v in d}=={'2026-09-06','2026-10-07'},'History changed; no overwrite'
+          PY
+            cp v2/data/gallery.json /tmp/report/new.json
+            echo '/tmp/report/new.json' > /tmp/report/path
+          elif [ "$KIND" = api ]; then
+            echo "$EXPECT  /tmp/report/original" | sha256sum -c -
+            cp demo/demo-api-single-v3.js /tmp/report/new.js
+            node --check /tmp/report/new.js
+            grep -q MEIDE_DEMO_ROSTER_V1 /tmp/report/new.js
+            echo '/tmp/report/new.js' > /tmp/report/path
+          else
+            echo "$EXPECT  /tmp/report/original" | sha256sum -c -
+            python3 cloudbase/member/patch-report-and-photo.py /tmp/report/original /tmp/report/new.html "$KIND"
+            python3 - <<'PY'
+          import re, pathlib, subprocess
+          s=pathlib.Path('/tmp/report/new.html').read_text()
+          matches=[v for v in re.findall(r'<script(?:\s[^>]*)?>([\s\S]*?)</script>',s,re.I) if 'MEIDE_YAYA_GROWTH_REPORT_V2' in v]
+          assert len(matches)==1
+          pathlib.Path('/tmp/report/test.js').write_text(matches[0])
+          subprocess.run(['node','--check','/tmp/report/test.js'],check=True)
+          PY
+            echo '/tmp/report/new.html' > /tmp/report/path
+          fi
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Publish single authorized static file
+        run: |
+          set -euo pipefail
+          file=$(cat /tmp/report/path)
+          if ! timeout 80 npx --no-install tcb hosting deploy "$file" "$TARGET" -e "$TCB_ENV_ID"; then
+            curl -fsSL --max-time 20 "$ORIGIN/$TARGET" -o /tmp/report/check || true
+            cmp -s "$file" /tmp/report/check || timeout 80 npx --no-install tcb hosting deploy "$file" "$TARGET" -e "$TCB_ENV_ID"
+          fi
+          curl -fsSL --max-time 25 "$ORIGIN/$TARGET?check=$GITHUB_RUN_ID" -o /tmp/report/check
+          cmp "$file" /tmp/report/check
+      - name: Refresh exact URL and verify publicly served bytes
+        run: |
+          set -euo pipefail
+          file=$(cat /tmp/report/path)
+          routes=("$SITE$PUBLIC")
+          if [ -n "$ALIAS" ]; then routes+=("$SITE$ALIAS"); fi
+          timeout 65 npx --no-install tcb gateway cache purge "${routes[@]}" -d wuhanmeide.com -e "$TCB_ENV_ID" -t url -y -w --json || true
+          for i in $(seq 1 6); do
+            ok=1
+            for url in "${routes[@]}"; do
+              curl -fsSL --max-time 20 "$url" -o /tmp/report/public && cmp -s "$file" /tmp/report/public || ok=0
+            done
+            if [ "$ok" = 1 ]; then echo "Verified $PUBLIC"; exit 0; fi
+            sleep 4
+          done
+          exit 1
