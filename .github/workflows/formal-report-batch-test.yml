@@ -8,6 +8,8 @@ on:
       - '.github/workflows/formal-report-batch-test.yml'
       - 'cloudbase/release/volunteer-role-v2-candidate.sql'
       - 'cloudbase/tests/member-role-v2.sql'
+      - 'cloudbase/release/points-batch-candidate.sql'
+      - 'cloudbase/tests/member-points-batch.sql'
 permissions:
   contents: read
 jobs:
@@ -36,3 +38,5 @@ jobs:
           cat cloudbase/release/report-batch-v1-candidate.sql cloudbase/tests/member-report-batch-v1.sql | docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1
 
           cat cloudbase/release/volunteer-role-v2-candidate.sql cloudbase/tests/member-role-v2.sql | docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1
+
+          cat cloudbase/release/points-batch-candidate.sql cloudbase/tests/member-points-batch.sql | docker exec -i "$pg" psql -U postgres -v ON_ERROR_STOP=1
