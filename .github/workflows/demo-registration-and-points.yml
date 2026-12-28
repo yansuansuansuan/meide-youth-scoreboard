@@ -18,7 +18,7 @@ jobs:
     env:
       TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
       TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
-      ORIGIN: https://meidewangzhan-d9gwzs9s17998d080-1524367078
+      ORIGIN: meidewangzhan-d9gwzs9s17998d080-1524367078
       SITE: https://wuhanmeide.com
       TARGET: ${{ matrix.target }}
       KIND: ${{ matrix.kind }}
