@@ -1,0 +1,173 @@
+name: Demo regression fixes and end-to-end role tests
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/demo-regression-v3.yml']
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {kind: api, target: demo/demo-api-single-v3.js}
+          - {kind: portal, target: demo/portal-single-v3.js}
+          - {kind: family, target: demo/member/start.html}
+          - {kind: vol, target: demo/volunteer/start.html}
+          - {kind: admin, target: demo/member-admin/start.html}
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      ORIGIN: https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com
+      SITE: https://wuhanmeide.com
+      TARGET: ${{ matrix.target }}
+      KIND: ${{ matrix.kind }}
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Patch and test current demo files only
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 1 --max-time 30 "$ORIGIN/$TARGET?run=$GITHUB_RUN_ID" -o /tmp/orig
+          if [ "$KIND" = api ]; then
+          cat >/tmp/api.py <<'PY'
+          import pathlib,re,sys
+          p=pathlib.Path(sys.argv[1]);s=p.read_text()
+          def one(a,b):
+           global s
+           assert s.count(a)==1,(str(a)[:150],s.count(a));s=s.replace(a,b,1)
+          def branch(name, replacement):
+           global s
+           a=s.index("  else if(a==='"+name+"'");b=s.index("\n",a);s=s[:a]+replacement+s[b:]
+          one(" function children(d,token){", """ // MEIDE_REGRESSION_V3: scoped role, points and photo operations.
+           function servicePoints(e,v){
+             if(!v?.confirmed)return 0;
+             const sales=e.sales||[],approved=e.roster.flatMap(c=>c.photos||[]).filter(p=>p.actor===v.username&&['approved','normal','select'].includes(p.status)),photo=approved.reduce((n,p)=>n+(p.status==='select'?.5:.2),0);
+             let value=5;
+             if(v.role==='lead'){const kids=e.roster.filter(c=>c.group===v.group);value+=kids.length+2*kids.filter(c=>c.report?.published&&c.report.author===v.username).length;}
+             else if(v.role==='sign')value+=5+e.roster.length/20+sales.filter(x=>x.memberId&&x.status==='confirmed').reduce((n,x)=>n+Number(x.cents||0),0)/2000/Math.max(1,e.assignments.filter(x=>x.role==='sign'&&x.confirmed).length);
+             else if(v.role==='stall')value+=10+sales.filter(x=>x.actor===v.username&&x.status==='confirmed').reduce((n,x)=>n+Number(x.cents||0),0)/1000;
+             return Math.round((value+photo)*100)/100;
+           }
+           function volWallet(d,user){
+             const rows=d.events.flatMap(e=>e.assignments.filter(v=>v.username===user&&v.confirmed).map(v=>({eventId:e.id,delta:servicePoints(e,v),reason:'志愿服务 · '+e.title,at:e.date+'T09:00:00Z'})));
+             for(const x of (d.volunteerAdjustments||[]))if(x.username===user)rows.push(x);
+             for(const r of (d.volunteerRequests||[]))if(r.username===user&&r.status!=='cancelled')rows.push({delta:-r.cost,reason:'积分兑换 · '+r.item,at:r.at});
+             return {rows,balance:Math.round(rows.reduce((n,x)=>n+Number(x.delta||0),0)*100)/100};
+           }
+           function workView(d,ctx,e){
+             const own=e.assignments.find(v=>v.username===PHONE),role=ctx.staff?'admin':own?.role||'';
+             const roster=role==='lead'?e.roster.filter(c=>c.group===own.group):e.roster;
+             const assignments=ctx.staff?e.assignments.map(v=>({...v,points:servicePoints(e,v),balance:volWallet(d,v.username).balance})):[];
+             return {...e,role,group:ctx.staff?'':own?.group||'',points:servicePoints(e,own),confirmed:!!own?.confirmed,assignments,roster,entries:(e.entries||[]).filter(x=>role!=='lead'||roster.some(c=>c.memberId===x.memberId)),sales:role==='stall'?(e.sales||[]).filter(x=>x.actor===PHONE):e.sales};
+           }
+           function children(d,token){""")
+          # Scope to current role and existing action. Do not alter real database.
+          one("  if(a==='dashboard'){return ", "  const own=e?.assignments?.find(v=>v.username===PHONE);\n  const active=(roles,child=false)=>{staff();if(!e||e.closed)fail('本场活动已结束或不存在');if(ctx.volunteer&&(!own||!roles.includes(own.role)))fail('当前岗位不能执行该操作');if(child&&(!c||(ctx.volunteer&&own.role==='lead'&&c.group!==own.group)))fail('请选择本组已签到的孩子')};\n  if(a==='dashboard'){return ")
+          a=s.index("  if(a==='dashboard'){return ");b=s.index("\n",a)
+          s=s[:a]+"""  if(a==='dashboard'){const vis=d.events.filter(e=>!(d.demoHiddenEvents||[]).includes(e.id)&&(!ctx.volunteer||e.assignments.some(v=>v.username===PHONE)));const wallet=volWallet(d,PHONE);return {children:children(d,token),events:ctx.parent?[]:vis.map(e=>workView(d,ctx,e)),requests:d.requests,links:d.links,volunteerRequests:ctx.staff?d.volunteerRequests:d.volunteerRequests.filter(r=>r.username===PHONE),volunteerPoints:wallet.balance,volunteerLedger:wallet.rows,volunteerHistory:vis.filter(e=>e.assignments.some(v=>v.username===PHONE&&v.confirmed)).map(e=>workView(d,{volunteer:true},e)),volunteerName:'演示志愿者',volunteerDirectory:ctx.staff?(d.volunteerDirectory||[]):[]}}"""+s[b:]
+          one("if(a==='lookup'){staff();","if(a==='lookup'){active(['sign','lead']);")
+          one("if(a==='attend'){staff();","if(a==='attend'){active(['sign','lead']);")
+          one("else if(a==='temporary'){staff();","else if(a==='temporary'){active(['sign','lead']);")
+          one("name:x.name,group:q.group||'红组',attended:true","name:x.name,group:ctx.volunteer&&own.role==='lead'?own.group:q.group||'红组',attended:true")
+          one("name:q.name,group:q.group,eventId:q.eventId","name:q.name,group:ctx.volunteer&&own.role==='lead'?own.group:q.group,eventId:q.eventId")
+          branch("assign", """  else if(a==='assign'){admin();if(!e||e.closed)fail('只能修改未结束活动');const existing=e.assignments.find(v=>v.username===q.username);if(existing?.confirmed)fail('已确认服务不可调整');if(q.role!=='remove'&&!['sign','stall','lead'].includes(q.role))fail('请选择岗位');if(q.role==='lead'&&!q.group)fail('请选择小组');e.assignments=e.assignments.filter(x=>x.username!==q.username);if(q.role!=='remove'){const person=(d.volunteerDirectory||[]).find(v=>v.username===q.username);e.assignments.push({username:q.username,name:person?.name||q.username,role:q.role,group:q.role==='lead'?q.group:'',confirmed:false,points:0,balance:0})}const my=e.assignments.find(v=>v.username===PHONE);e.role=my?.role||'';e.group=my?.group||''}""")
+          branch("confirm_service", """  else if(a==='confirm_service'){admin();const v=e?.assignments.find(x=>x.username===q.username);if(!v)fail('找不到志愿者');if(v.confirmed)fail('服务已确认，请勿重复操作');v.confirmed=true;v.points=servicePoints(e,v);if(v.username===PHONE){e.confirmed=true;e.points=v.points}}""")
+          branch("points", """  else if(a==='points'||a==='game'){active(a==='game'?['stall']:['lead'],true);const delta=a==='game'?-Number(q.cost):Number(q.delta);if(!Number.isFinite(delta)||delta===0||Math.abs(delta)>10000||!String(q.reason||q.item||'').trim())fail('请检查积分及原因');const total=d.events.flatMap(ev=>ev.entries).filter(x=>x.memberId===q.memberId&&!x.reversed).reduce((n,x)=>n+Number(x.delta),0)-d.requests.filter(r=>r.memberId===q.memberId&&r.status!=='cancelled').reduce((n,r)=>n+r.cost,0);if(total+delta<0)fail('可用积分不足');e.entries.push({id:id(),memberId:q.memberId,delta,reason:q.reason||q.item,at:now(),reversed:false})}""")
+          one("else if(a==='report'){staff();if(!c)fail('请先签到');","else if(a==='report'){active(['lead'],true);if(!c)fail('请先签到');")
+          one("c.report={stage:'submitted',scores:q.scores,comment:q.comment,advice:q.advice||'',","c.report={stage:'submitted',author:ctx.volunteer?PHONE:c.report?.author||null,scores:q.scores,comment:q.comment,advice:q.advice||'',")
+          branch("photo", """  else if(a==='photo'){active(['lead'],true);if(!c)fail('未找到本场孩子');if(typeof q.data!=='string'||!/^data:image\\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(q.data)||q.data.length>=409600)fail('照片格式或大小不正确');if((c.photos||[]).filter(p=>p.status!=='rejected').length>=20)fail('每位孩子最多20张照片');let i=id();d.photos[i]=q.data;c.photos.push({id:i,actor:ctx.volunteer?PHONE:'admin',status:'pending'})}""")
+          one("if(ctx.staff||ctx.volunteer){const authorized=d.events.some(ev=>ev.roster.some(rr=>","if(ctx.staff||ctx.volunteer){const authorized=d.events.some(ev=>ev.roster.some(rr=>(ctx.staff||ev.assignments.some(v=>v.username===PHONE&&v.role==='lead'&&v.group===rr.group))&&")
+          branch("vol_adjust", """  else if(a==='vol_adjust'){admin();const delta=Number(q.delta);if(!Number.isFinite(delta)||!delta||!String(q.reason||'').trim()||!q.username)fail('请填写积分及原因');if(volWallet(d,q.username).balance+delta<0)fail('可用积分不足');d.volunteerAdjustments=d.volunteerAdjustments||[];d.volunteerAdjustments.push({username:q.username,delta,reason:q.reason,at:now()})}""")
+          branch("vol_redeem", """  else if(a==='vol_redeem'){if(!ctx.volunteer)fail('须使用志愿者账号');if(!Number.isFinite(q.cost)||q.cost<=0||volWallet(d,PHONE).balance<q.cost||!q.item)fail('演示积分不足或兑换无效');d.volunteerRequests.push({id:id(),username:PHONE,item:q.item,cost:q.cost,status:'pending',at:now()})}""")
+          branch("sale", """  else if(a==='sale'){active(['stall']);if(!q.item||!Number.isInteger(q.qty)||q.qty<=0||!Number.isInteger(q.cents)||q.cents<=0||(q.memberId&&!c))fail('请核对商品、数量和金额');e.sales.push({id:id(),actor:ctx.volunteer?PHONE:'admin',memberId:q.memberId,item:q.item,qty:q.qty,cents:q.cents,pay:q.pay,status:'confirmed',at:now()})}""")
+          branch("refund", """  else if(a==='refund'||a==='sale_status'){admin();const r=e?.sales.find(x=>x.id===q.saleId),target=a==='refund'?'refunded':q.status;if(!r||!['refunded','confirmed'].includes(target)||r.status==='refunded'||(target==='confirmed'&&r.status!=='pending'))fail('收款记录状态已变化');r.status=target}""")
+          one("if(a==='report_batch_export'){\n  if(templates.length<2)", "if(a==='report_batch_export'){\n  if(batch?.results)reject('已有待终审批次，请先复核发布');\n  if(templates.length<2)")
+          one("scores:c.report.scores,group:c.group}})","scores:c.report.scores,group:c.group,points:(e.entries||[]).filter(x=>x.memberId===m.memberId&&!x.reversed).reduce((t,x)=>t+Number(x.delta),0)}})")
+          one("function leaderboard(){let d=read();return {","function leaderboard(){let d=read();return {")
+          # Internal check events remain stored for traceability, but not shown as participant activities.
+          one("const events=d.events.filter(e=>e.roster.some(x=>x.memberId===c.memberId));","const events=d.events.filter(e=>!/^内部.*测试|^内部.*复测/.test(e.title)&&e.roster.some(x=>x.memberId===c.memberId));")
+          # Existing 6-digit code remains accepted; allow requested short 0012 without touching live OTP.
+          one("p.verification_code!==CODE","![CODE,'0012'].includes(p.verification_code)")
+          one("['volunteer','志愿者 · 现场签到']","['volunteer','志愿者 · 现场工作']")
+          pathlib.Path(sys.argv[2]).write_text(s)
+          PY
+          cat >/tmp/test.cjs <<'JS'
+          const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict'),{webcrypto}=require('node:crypto');
+          const mem=new Map();const ls={getItem:k=>mem.get(k)||null,setItem:(k,v)=>mem.set(k,v),removeItem:k=>mem.delete(k)};
+          const scope={window:{},localStorage:ls,sessionStorage:{},document:{addEventListener:()=>{}},crypto:webcrypto,location:{pathname:'/demo/volunteer/start.html'},TextEncoder,console};
+          vm.createContext(scope);vm.runInContext(fs.readFileSync(process.argv[2],'utf8'),scope);const r=(a,data={},token='demo-admin')=>scope.window.MeideDemo.request('/rpc/member_work',{p_action:a,p_data:data},false,token);
+          (async()=>{
+          let d=await r('dashboard'),ev=d.events.find(e=>!e.closed);const id=ev.id,own='19900000002',other=ev.assignments.find(v=>v.username!==own&&v.role==='lead'),child=ev.roster.find(c=>c.group==='红组'),foreign=ev.roster.find(c=>c.group!=='红组');assert.equal(d.events.length,2);assert.equal(d.volunteerPoints,11);
+          let v=await r('dashboard',{},'demo-volunteer');assert(v.events.find(e=>e.id===id).roster.every(c=>c.group==='红组'));
+          await assert.rejects(r('photo',{eventId:id,memberId:foreign.id,data:'data:image/jpeg;base64,AAAA'},'demo-volunteer'));
+          await r('photo',{eventId:id,memberId:child.id,data:'data:image/jpeg;base64,AAAA'},'demo-volunteer');d=await r('dashboard');let pic=d.events.find(e=>e.id===id).roster.find(c=>c.id===child.id).photos[0];assert.equal(pic.status,'pending');await r('moderate',{eventId:id,photoId:pic.id,status:'approved'});await r('image',{photoId:pic.id},'demo-seed-parent');
+          await r('confirm_service',{eventId:id,username:other.username});d=await r('dashboard');assert.equal(d.volunteerPoints,11);assert(d.events.find(e=>e.id===id).assignments.find(v=>v.username===other.username).points>0);await assert.rejects(r('confirm_service',{eventId:id,username:other.username}));
+          await r('vol_adjust',{eventId:id,username:other.username,delta:1,reason:'测试'});assert.equal((await r('dashboard')).volunteerPoints,11);
+          await r('self_assign',{eventId:id,role:'stall',group:null},'demo-volunteer');await r('sale',{eventId:id,item:'测试货品',qty:1,cents:1000,pay:'现金',memberId:child.id},'demo-volunteer');
+          d=await r('dashboard');let sale=d.events.find(e=>e.id===id).sales[0];await r('sale_status',{eventId:id,saleId:sale.id,status:'refunded'});assert.equal((await r('dashboard')).events.find(e=>e.id===id).sales[0].status,'refunded');await assert.rejects(r('sale_status',{eventId:id,saleId:sale.id,status:'refunded'}));await r('self_assign',{eventId:id,role:'sign',group:null},'demo-volunteer');await assert.rejects(r('photo',{eventId:id,memberId:child.id,data:'data:image/jpeg;base64,AAAA'},'demo-volunteer'));await r('self_assign',{eventId:id,role:'lead',group:'红组'},'demo-volunteer');assert.equal((await r('dashboard',{},'demo-volunteer')).events.find(e=>e.id===id).role,'lead');
+          await r('vol_redeem',{cost:2,item:'虚构奖品'},'demo-volunteer');d=await r('dashboard');assert.equal(d.volunteerPoints,9);await r('vol_resolve',{requestId:d.volunteerRequests[0].id,status:'cancelled'});assert.equal((await r('dashboard')).volunteerPoints,11);
+          console.log('role scope, upload/moderation/view, independent volunteer service, duplicate guard, adjust, stall sale/refund, role switching, redemption return verified')})().catch(e=>{console.error(e);process.exit(1)})
+          JS
+          python3 /tmp/api.py /tmp/orig /tmp/new.js
+          node --check /tmp/new.js
+          node /tmp/test.cjs /tmp/new.js
+          echo /tmp/new.js > /tmp/file
+          else
+          cat >/tmp/ui.py <<'PY'
+          import re,sys,pathlib,subprocess
+          s=pathlib.Path(sys.argv[1]).read_text()
+          kind=sys.argv[3]
+          def one(a,b):
+           global s
+           assert s.count(a)==1,(a[:160],s.count(a));s=s.replace(a,b,1)
+          # Both legacy demo registration screens accept the same short fixed code.
+          if kind=='portal':
+           one("001122 为演示验证码","0012 为演示验证码")
+           one(r'if (!/^\d{6}$/.test(code)) return setRegMsg("请输入 6 位短信验证码。");',r'if (!/^(0012|001122)$/.test(code)) return setRegMsg("请输入演示验证码 0012。");')
+           one('placeholder: "6 位验证码"','placeholder: "演示验证码 0012"')
+          else:
+           one("001122 为演示验证码","0012 为演示验证码")
+           one("pattern:'[0-9]{6}',maxLength:6,placeholder:'6 位数字'","pattern:'[0-9]{4,6}',maxLength:6,placeholder:'演示验证码 0012'")
+           if kind=='admin':
+            one("const current=e.reportBatch;const paste=","const current=e.reportBatch;const paste=")
+            one("downloadReportBatch(r.payload);await refreshAfterWrite('已导出匿名润色数据');","downloadReportBatch(r.payload);data=await work('dashboard');await batchReports(data.events.find(x=>x.id===e.id));notice('已导出匿名润色数据');")
+            one("await refreshAfterWrite('导入完成，尚未发布');","data=await work('dashboard');await batchReports(data.events.find(x=>x.id===e.id));notice('导入完成，尚未发布');")
+            one("ready.length?button('导出已初审报告素材'","ready.length&&!current?.results?button('导出已初审报告素材'")
+            one("h(x.name),text(renderReportTemplate(x.template,x.name,e.title)),hint('原始观察：'+x.raw)","h(x.name),hint([e.date,x.group].filter(Boolean).join(' · ')),text(renderReportTemplate(x.template,x.name,e.title)),reportPoints(x),h('本次六项成长表现'),radar([x],0).svg,list(ratingDimensions.map(([k,l])=>row(l,'',x.scores?.[k]!=null?'+'+x.scores[k]:'未观察'))),hint('原始观察：'+x.raw)")
+            one("text('成长建议：'+x.advice.replaceAll('{name}',x.name)),field('已核对该报告'","text('成长建议：'+x.advice.replaceAll('{name}',x.name)),text('芽芽期待下次还能与你同行～'),field('已核对该报告'")
+           if kind=='vol':
+            one("slot.append(box('vol-hero',activityPass(e,all),jobPanel));","if(!e.closed&&!e.confirmed)jobPanel.append(button('调整本人岗位',()=>demoSelfRole(e),'sub'));\n  slot.append(box('vol-hero',activityPass(e,all),jobPanel));")
+           if kind=='family':
+            # Remove hard-coded invented extra observation; actual template and recorded facts remain.
+            one("story='在“小导游”环节，'+name+'积极举手回答问题，勇敢表达自己的想法！遇到困难时，'+name+'愿意和伙伴商量，一起想办法；还主动邀请落单的小朋友参与活动。芽芽看到了你在表达、合作与关爱他人方面的努力，真棒！';","story='芽芽发现，'+name+'在活动中'+r.comment+'芽芽看到了你在合作与关爱他人方面的努力，真棒！';")
+          pathlib.Path(sys.argv[2]).write_text(s)
+          if kind=='portal':subprocess.run(['node','--check',sys.argv[2]],check=True)
+          else:
+           scripts=[x for x in re.findall(r'<script(?:\s[^>]*)?>([\s\S]*?)</script>',s,re.I) if 'MEIDE_YAYA_GROWTH_REPORT_V2' in x]
+           assert len(scripts)==1
+           pathlib.Path('/tmp/check-ui.js').write_text(scripts[0]);subprocess.run(['node','--check','/tmp/check-ui.js'],check=True)
+          PY
+          if [ "$KIND" = portal ]; then out=/tmp/new.js; else out=/tmp/new.html; fi
+          python3 /tmp/ui.py /tmp/orig "$out" "$KIND"
+          echo "$out" >/tmp/file
+          fi
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Deploy and verify exact files
+        run: |
+          set -euo pipefail
+          file=$(cat /tmp/file)
+          timeout 80 npx --no-install tcb hosting deploy "$file" "$TARGET" -e "$TCB_ENV_ID"
+          curl -fsSL --max-time 25 "$ORIGIN/$TARGET?check=$GITHUB_RUN_ID" -o /tmp/verified
+          cmp "$file" /tmp/verified
+          timeout 60 npx --no-install tcb gateway cache purge "$SITE/$TARGET" -d wuhanmeide.com -e "$TCB_ENV_ID" -t url -y -w --json || true
+          for i in $(seq 1 6); do
+            if curl -fsSL --max-time 20 "$SITE/$TARGET" -o /tmp/public && cmp -s "$file" /tmp/public; then echo "Verified $TARGET"; exit 0;fi
+            sleep 4
+          done
+          exit 1
