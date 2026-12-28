@@ -1,0 +1,89 @@
+name: Deploy verified formal report workflow and pages
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/formal-report-batch-release.yml']
+permissions:
+  contents: read
+concurrency:
+  group: formal-report-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      TCB_COMMAND: npx --no-install tcb
+      ORIGIN: https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com
+      SITE: https://wuhanmeide.com
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Build all existing formal pages before migration
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/formal
+          for part in member member-admin volunteer; do
+            curl -fsSL --max-time 30 "$ORIGIN/domain-main-v2/$part/index.html?run=$GITHUB_RUN_ID" -o "/tmp/formal/$part.orig"
+            python3 cloudbase/member/patch-formal-report-batch-v1.py "/tmp/formal/$part.orig" "/tmp/formal/$part.html"
+            grep -q MEIDE_FORMAL_REPORT_BATCH_V1 "/tmp/formal/$part.html"
+          done
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Apply tested additive migration atomically; compare history and validate permissions
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,pathlib,sys
+          sys.path.insert(0,'cloudbase')
+          from run_migrations import execute,query_object,sql
+          p=pathlib.Path('cloudbase/release/report-batch-v1-candidate.sql')
+          body=p.read_text();checksum=hashlib.sha256(body.encode()).hexdigest();version='20261228083500_report_batch_v1'
+          q="""SELECT jsonb_build_object('legacy',to_regprocedure('public.member_work_before_batch_v1(text,jsonb)') IS NOT NULL,'endpoint',to_regprocedure('public.member_work(text,jsonb)') IS NOT NULL,'batch',to_regclass('public.mdx_report_batches') IS NOT NULL,'tracking',to_regclass('public.cloudbase_schema_migrations') IS NOT NULL,'templates',EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='mdx_events' AND column_name='report_templates'))"""
+          pre=query_object(q)
+          assert pre and pre['endpoint'] and pre['tracking'],pre
+          if pre['legacy'] or pre['batch'] or pre['templates']:
+           rec=query_object('SELECT jsonb_build_object(\'checksum\',checksum) FROM public.cloudbase_schema_migrations WHERE version='+sql(version))
+           assert pre['legacy'] and pre['batch'] and pre['templates'] and rec and rec['checksum']==checksum,'Unexpected prior structural changes'
+           print('Previously applied exact migration; continue page verification')
+          else:
+           # Read-only fingerprint computed inside transaction; actual records never returned.
+           guard="""CREATE TEMP TABLE mdx_batch_preserve ON COMMIT DROP AS SELECT
+            (SELECT count(*) FROM public.mdx_attendance) AS records,
+            (SELECT md5(coalesce(string_agg(md5(to_jsonb(x)::text),'' ORDER BY x.event_id,x.child),'')) FROM public.mdx_attendance x) AS reports,
+            (SELECT count(*) FROM public.mdx_book) AS entries,
+            (SELECT count(*) FROM public.mdx_photos) AS photos;"""
+           verify="""DO $$ BEGIN IF EXISTS(SELECT FROM mdx_batch_preserve p WHERE p.records<>(SELECT count(*) FROM public.mdx_attendance) OR p.reports IS DISTINCT FROM (SELECT md5(coalesce(string_agg(md5(to_jsonb(x)::text),'' ORDER BY x.event_id,x.child),'')) FROM public.mdx_attendance x) OR p.entries<>(SELECT count(*) FROM public.mdx_book) OR p.photos<>(SELECT count(*) FROM public.mdx_photos)) THEN RAISE EXCEPTION 'Historical data changed'; END IF; END $$;"""
+           statement="BEGIN; SET TRANSACTION ISOLATION LEVEL REPEATABLE READ; SET LOCAL lock_timeout='5s'; "+guard+"\n"+body+"\n"+verify+"\nINSERT INTO public.cloudbase_schema_migrations(version,checksum) VALUES("+sql(version)+","+sql(checksum)+"); COMMIT;"
+           execute(statement)
+           print('Atomic formal report migration committed; existing reports, point entries and photos unchanged')
+          post=query_object(q)
+          assert post['legacy'] and post['batch'] and post['templates']
+          perm=query_object("""SELECT jsonb_build_object('anon_exec',has_function_privilege('anon','public.member_work(text,jsonb)','EXECUTE'),'authenticated_exec',has_function_privilege('authenticated','public.member_work(text,jsonb)','EXECUTE'),'old_exec',has_function_privilege('authenticated','public.member_work_before_batch_v1(text,jsonb)','EXECUTE'),'private_batch',NOT has_table_privilege('authenticated','public.mdx_report_batches','SELECT'))""")
+          assert perm=={'anon_exec':False,'authenticated_exec':True,'old_exec':False,'private_batch':True},perm
+          print('PASS public endpoint permissions; old endpoint and private batch cannot be called/read by clients')
+          PY
+      - name: Publish pages and verify both exact and directory URLs
+        run: |
+          set -euo pipefail
+          for part in member member-admin volunteer; do
+            target="domain-main-v2/$part/index.html"
+            file="/tmp/formal/$part.html"
+            timeout 80 npx --no-install tcb hosting deploy "$file" "$target" -e "$TCB_ENV_ID"
+            curl -fsSL --max-time 25 "$ORIGIN/$target?check=$GITHUB_RUN_ID" -o /tmp/formal/verified
+            cmp "$file" /tmp/formal/verified
+            timeout 60 npx --no-install tcb gateway cache purge "$SITE/v2/$part/index.html" "$SITE/v2/$part/" -d wuhanmeide.com -e "$TCB_ENV_ID" -t url -y -w --json || true
+            ok=0
+            for i in $(seq 1 6); do
+              if curl -fsSL --max-time 20 "$SITE/v2/$part/index.html" -o /tmp/formal/public && cmp -s "$file" /tmp/formal/public && curl -fsSL --max-time 20 "$SITE/v2/$part/" -o /tmp/formal/public && cmp -s "$file" /tmp/formal/public; then ok=1;break;fi
+              sleep 4
+            done
+            test "$ok" = 1
+          done
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$SITE/public-api/children?page=1&pageSize=1")" = 401
