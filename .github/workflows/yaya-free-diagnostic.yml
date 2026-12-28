@@ -1,0 +1,75 @@
+name: Inspect existing YaYa AI function expiration and limits (read only)
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/yaya-free-diagnostic.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Read only current function list and inspect selected service metadata; never log secrets
+        run: |
+          set -euo pipefail
+          npx --no-install tcb fn list --json -e "$TCB_ENV_ID" >/tmp/fnlist.json
+          python3 - <<'PY'
+          import json,re,pathlib
+          d=json.loads(pathlib.Path('/tmp/fnlist.json').read_text())
+          matches=set()
+          def walk(x):
+            if isinstance(x,dict):
+              for k,v in x.items():
+                if k.lower() in ('functionname','name') and isinstance(v,str) and re.fullmatch(r'[A-Za-z0-9_-]{1,64}',v) and 'yaya' in v.lower(): matches.add(v)
+                walk(v)
+            elif isinstance(x,list):
+              for i in x:walk(i)
+          walk(d)
+          print('Matching YaYa function count:',len(matches))
+          if len(matches)==1:pathlib.Path('/tmp/yaya-name').write_text(next(iter(matches)))
+          elif matches:print('Multiple matching functions; not downloading arbitrary item')
+          PY
+          test -s /tmp/yaya-name || exit 0
+          fn=$(cat /tmp/yaya-name)
+          npx --no-install tcb fn detail "$fn" --json -e "$TCB_ENV_ID" >/tmp/fndetail.json
+          python3 - <<'PY'
+          import json,pathlib,re
+          d=json.loads(pathlib.Path('/tmp/fndetail.json').read_text())
+          def walk(x):
+            if isinstance(x,dict):
+              for k,v in x.items():
+                if k.lower() in ('functionname','runtime','handler') and isinstance(v,str) and re.fullmatch(r'[A-Za-z0-9_.-]{1,80}',v): print(k,v)
+                if k.lower() in ('key','name') and isinstance(v,str) and re.fullmatch(r'[A-Z][A-Z0-9_]{1,70}',v) and re.search(r'DEMO|LIMIT|MAX|RATE|MODEL|EXPIRE|UNTIL',v):
+                  vv=x.get('Value',x.get('value'))
+                  if isinstance(vv,str) and re.fullmatch(r'[0-9]{1,7}|20[2-3][0-9]-[0-9]{2}-[0-9]{2}(?:T[0-9:+.Z-]+)?',vv):print('Safe limit/date:',v,vv)
+                  else:print('Setting name:',v)
+                walk(v)
+            elif isinstance(x,list):
+              for i in x:walk(i)
+          walk(d)
+          PY
+          mkdir -p /tmp/yaya-source
+          npx --no-install tcb fn code download "$fn" /tmp/yaya-source -e "$TCB_ENV_ID" >/tmp/download-result 2>&1 || { echo 'Function source download not supported for this tenant/CLI'; exit 0; }
+          python3 - <<'PY'
+          import pathlib,re
+          files=[p for p in pathlib.Path('/tmp/yaya-source').rglob('*') if p.is_file() and p.suffix in ('.js','.ts','.py') and 'node_modules' not in p.parts]
+          print('Source file count:',len(files))
+          for f in files:
+           if f.stat().st_size>300000:continue
+           s=f.read_text(errors='ignore')
+           if '演示已结束' not in s:continue
+           print('Expiry found in source; code sha256',__import__('hashlib').sha256(s.encode()).hexdigest())
+           print('Environment names',sorted(set(re.findall(r'process\.env\.([A-Z][A-Z0-9_]+)',s))))
+           print('Safe dates',sorted(set(re.findall(r'20[2-3][0-9]-[0-9]{2}-[0-9]{2}(?:T[0-9:+.Z-]+)?',s))))
+           print('Guard concepts', {k:bool(re.search(pattern,s,re.I)) for k,pattern in [('quota','limit|quota'),('rate','rate|429'),('demo','demo'),('auth','authorization|token'),('provider','tokenhub|hy4') ]})
+          PY
+          rm -rf /tmp/yaya-source /tmp/fndetail.json /tmp/fnlist.json /tmp/download-result
