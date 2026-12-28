@@ -1,0 +1,131 @@
+name: Restore multi-child point recording in formal and demo workspaces
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/points-batch-release.yml']
+permissions:
+  contents: read
+concurrency:
+  group: meide-points-batch-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      TCB_COMMAND: npx --no-install tcb
+      ORIGIN: https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com
+      SITE: https://wuhanmeide.com
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Build from current pages and test demo full API
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/points
+          cat >/tmp/patch.py <<'PY'
+          import pathlib,re,sys,subprocess
+          s=pathlib.Path(sys.argv[1]).read_text();kind=sys.argv[3]
+          def one(a,b):
+           global s
+           assert s.count(a)==1,(a[:100],s.count(a));s=s.replace(a,b,1)
+          if kind=='api':
+           one("  else if(a==='points'||a==='game'){", """  else if(a==='points_batch'){active(['lead']);const members=q.members,delta=Number(q.delta);if(!Array.isArray(members)||!members.length||members.length>50||new Set(members.map(x=>x.memberId)).size!==members.length||new Set(members.map(x=>x.nonce)).size!==members.length||!Number.isFinite(delta)||!delta||Math.abs(delta)>10000||!String(q.reason||'').trim())fail('请检查孩子、分值及原因');for(const m of members){const child=e.roster.find(c=>c.memberId===m.memberId);if(!child||(ctx.volunteer&&child.group!==own.group)||!m.nonce)fail('请选择本组已签到的孩子');if(e.entries.some(x=>x.nonce===m.nonce))fail('记录已存在，请刷新核对');const welcome=d.families.some(f=>f.id.startsWith('registered-family')&&f.children.some(x=>x.memberId===m.memberId))?10:0;const balance=welcome+d.events.flatMap(ev=>ev.entries).filter(x=>x.memberId===m.memberId&&!x.reversed).reduce((n,x)=>n+Number(x.delta),0)-d.requests.filter(r=>r.memberId===m.memberId&&r.status!=='cancelled').reduce((n,r)=>n+r.cost,0);if(balance+delta<0)fail('有孩子可用积分不足，本批未写入')};for(const m of members)e.entries.push({id:id(),memberId:m.memberId,delta,reason:q.reason,nonce:m.nonce,at:now(),reversed:false})}
+            else if(a==='points'||a==='game'){""")
+          else:
+           one("function book(slot,e){","""// MEIDE_BATCH_POINTS_V1
+          function pointsBatch(e){
+           const rows=(e.roster||[]).filter(c=>admin||c.group===e.group).map(c=>({c,check:input('checkbox',''),nonce:crypto.randomUUID()}));
+           const delta=number(-10000,10000),reason=need(160);
+           sheet('批量记录公益积分',hint('勾选参加同一环节的孩子，统一记录分值与原因。不改变六维成长评价。'),
+           form(async()=>{const checked=rows.filter(x=>x.check.checked);if(!checked.length)throw new UserError('请勾选至少一位孩子');if(!Number.isFinite(+delta.value)||!+delta.value)throw new UserError('分值不可为零');if(!confirm('确认给 '+checked.length+' 位孩子各记录 '+delta.value+' 分？'))return;return update('points_batch',{eventId:e.id,members:checked.map(x=>({memberId:x.c.id,nonce:x.nonce})),delta:+delta.value,reason:reason.value.trim()},'本批积分已记录');},
+           button('全选本名单',()=>rows.forEach(x=>x.check.checked=true),'sub'),button('取消全选',()=>rows.forEach(x=>x.check.checked=false),'link'),...rows.map(x=>field(x.c.name+' · '+x.c.group,x.check)),field('分值（可填负数）',delta),box('inline',[.5,1,2,5,-1,-2].map(n=>button((n>0?'+':'')+n,()=>delta.value=n))),field('调整原因',reason),submit('确认批量记录')));
+          }
+          function book(slot,e){""")
+           one("!e.closed&&e.roster.length?button('录入积分',()=>pointsDialog(e),''):null","!e.closed&&e.roster.length?actions(button('录入单人积分',()=>pointsDialog(e),'sub'),button('批量录入',()=>pointsBatch(e),'')):null")
+          pathlib.Path(sys.argv[2]).write_text(s)
+          if kind=='api':subprocess.run(['node','--check',sys.argv[2]],check=True)
+          else:
+           m=[x for x in re.findall(r'<script(?:\s[^>]*)?>([\s\S]*?)</script>',s,re.I) if 'MEIDE_BATCH_POINTS_V1' in x]
+           assert len(m)==1
+           pathlib.Path('/tmp/points-ui-check.js').write_text(m[0]);subprocess.run(['node','--check','/tmp/points-ui-check.js'],check=True)
+          PY
+          cat >/tmp/point-test.cjs <<'JS'
+          const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict'),{webcrypto}=require('node:crypto');
+          const mem=new Map();const ls={getItem:k=>mem.get(k)||null,setItem:(k,v)=>mem.set(k,v),removeItem:k=>mem.delete(k)};
+          const scope={window:{},localStorage:ls,sessionStorage:{},document:{addEventListener:()=>{}},crypto:webcrypto,location:{pathname:'/demo/volunteer/start.html'},TextEncoder,console};
+          vm.createContext(scope);vm.runInContext(fs.readFileSync(process.argv[2],'utf8'),scope);const r=(a,data={},token='demo-admin')=>scope.window.MeideDemo.request('/rpc/member_work',{p_action:a,p_data:data},false,token);
+          (async()=>{
+          let d=await r('dashboard'),ev=d.events.find(e=>!e.closed);const id=ev.id,own='19900000002',other=ev.assignments.find(v=>v.username!==own&&v.role==='lead'),child=ev.roster.find(c=>c.group==='红组'),foreign=ev.roster.find(c=>c.group!=='红组');assert.equal(d.events.length,2);assert.equal(d.volunteerPoints,11);
+          let v=await r('dashboard',{},'demo-volunteer');assert(v.events.find(e=>e.id===id).roster.every(c=>c.group==='红组'));
+          await assert.rejects(r('photo',{eventId:id,memberId:foreign.id,data:'data:image/jpeg;base64,AAAA'},'demo-volunteer'));
+          await r('photo',{eventId:id,memberId:child.id,data:'data:image/jpeg;base64,AAAA'},'demo-volunteer');d=await r('dashboard');let pic=d.events.find(e=>e.id===id).roster.find(c=>c.id===child.id).photos[0];assert.equal(pic.status,'pending');await r('moderate',{eventId:id,photoId:pic.id,status:'approved'});await r('image',{photoId:pic.id},'demo-seed-parent');
+          await r('confirm_service',{eventId:id,username:other.username});d=await r('dashboard');assert.equal(d.volunteerPoints,11);assert(d.events.find(e=>e.id===id).assignments.find(v=>v.username===other.username).points>0);await assert.rejects(r('confirm_service',{eventId:id,username:other.username}));
+          await r('vol_adjust',{eventId:id,username:other.username,delta:1,reason:'测试'});assert.equal((await r('dashboard')).volunteerPoints,11);
+          await r('self_assign',{eventId:id,role:'stall',group:null},'demo-volunteer');await r('sale',{eventId:id,item:'测试货品',qty:1,cents:1000,pay:'现金',memberId:child.id},'demo-volunteer');
+          d=await r('dashboard');let sale=d.events.find(e=>e.id===id).sales[0];await r('sale_status',{eventId:id,saleId:sale.id,status:'refunded'});assert.equal((await r('dashboard')).events.find(e=>e.id===id).sales[0].status,'refunded');await assert.rejects(r('sale_status',{eventId:id,saleId:sale.id,status:'refunded'}));await r('self_assign',{eventId:id,role:'sign',group:null},'demo-volunteer');await assert.rejects(r('photo',{eventId:id,memberId:child.id,data:'data:image/jpeg;base64,AAAA'},'demo-volunteer'));await r('self_assign',{eventId:id,role:'lead',group:'红组'},'demo-volunteer');assert.equal((await r('dashboard',{},'demo-volunteer')).events.find(e=>e.id===id).role,'lead');
+          await r('vol_redeem',{cost:2,item:'虚构奖品'},'demo-volunteer');d=await r('dashboard');assert.equal(d.volunteerPoints,9);await r('vol_resolve',{requestId:d.volunteerRequests[0].id,status:'cancelled'});assert.equal((await r('dashboard')).volunteerPoints,11);
+          const req=(p,d,t='')=>scope.window.MeideDemo.request(p,d,false,t);const phone='19900001111';const challenge=await req('/auth/v1/verification',{phone_number:phone});const verified=await req('/auth/v1/verification/verify',{verification_id:challenge.verification_id,verification_code:'0012'});const auth=await req('/auth/v1/signup',{phone_number:phone,verification_token:verified.verification_token,password:'DemoFictional123'});const tok=auth.access_token;const saved=await req('/rpc/member_save_own',{p_parent_name:'虚构家长',p_children:[{name:'虚构小花',birthday:'2020-01-01',grade:'小学1年级',school:'虚构小学'}]},tok);const kid=saved.children[0];assert.equal((await r('dashboard',{},tok)).children[0].balance,10);await r('attend',{eventId:id,code:kid.memberCode,group:'红组'},'demo-volunteer');assert.equal((await r('dashboard',{},tok)).children[0].balance,20);await assert.rejects(r('attend',{eventId:id,code:kid.memberCode,group:'红组'},'demo-volunteer'));assert.equal((await r('dashboard',{},tok)).children[0].balance,20); const v2=await r('dashboard',{},'demo-volunteer');const rids=v2.events.find(e=>e.id===id).roster.slice(0,2).map(c=>({memberId:c.id,nonce:webcrypto.randomUUID()}));await r('points_batch',{eventId:id,members:rids,delta:2,reason:'批次测试'},'demo-volunteer');const p2=await r('dashboard',{},'demo-volunteer');assert.equal(p2.events.find(e=>e.id===id).entries.filter(x=>x.reason==='批次测试').length,2);await assert.rejects(r('points_batch',{eventId:id,members:rids,delta:2,reason:'批次测试'},'demo-volunteer'));console.log('registration welcome, check-in points, atomic batch points verified');console.log('role scope, upload/moderation/view, independent volunteer service, duplicate guard, adjust, stall sale/refund, role switching, redemption return verified')})().catch(e=>{console.error(e);process.exit(1)})
+          JS
+          for part in member-admin volunteer; do
+            for kind in live demo; do
+              if [ "$kind" = live ]; then target="domain-main-v2/$part/index.html"; else target="demo/$part/start.html"; fi
+              curl -fsSL --max-time 30 "$ORIGIN/$target?run=$GITHUB_RUN_ID" -o "/tmp/points/$kind-$part.orig"
+              python3 /tmp/patch.py "/tmp/points/$kind-$part.orig" "/tmp/points/$kind-$part.html" "$kind"
+            done
+          done
+          curl -fsSL --max-time 30 "$ORIGIN/demo/demo-api-single-v3.js?run=$GITHUB_RUN_ID" -o /tmp/points/api.orig
+          python3 /tmp/patch.py /tmp/points/api.orig /tmp/points/demo-api.js api
+          node /tmp/point-test.cjs /tmp/points/demo-api.js
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Apply isolated-tested atomic points endpoint
+        run: |
+          python3 - <<'PY'
+          import hashlib,pathlib,sys
+          sys.path.insert(0,'cloudbase')
+          from run_migrations import execute,query_object,sql
+          p=pathlib.Path('cloudbase/release/points-batch-candidate.sql');body=p.read_text();checksum=hashlib.sha256(body.encode()).hexdigest();version='20261228085000_points_batch'
+          q="""SELECT jsonb_build_object('old',to_regprocedure('public.member_work_before_role_v2(text,jsonb)') IS NOT NULL,'new',to_regprocedure('public.member_work_before_points_batch(text,jsonb)') IS NOT NULL,'tracking',to_regclass('public.cloudbase_schema_migrations') IS NOT NULL)"""
+          pre=query_object(q);assert pre['old'] and pre['tracking']
+          if pre['new']:
+           rec=query_object('SELECT jsonb_build_object(\'checksum\',checksum) FROM public.cloudbase_schema_migrations WHERE version='+sql(version));assert rec and rec['checksum']==checksum
+          else:
+           execute("BEGIN; SET LOCAL lock_timeout='5s'; "+body+"\nINSERT INTO public.cloudbase_schema_migrations(version,checksum) VALUES("+sql(version)+","+sql(checksum)+"); COMMIT;")
+          assert query_object(q)['new']
+          perm=query_object("""SELECT jsonb_build_object('anon_exec',has_function_privilege('anon','public.member_work(text,jsonb)','EXECUTE'),'auth_exec',has_function_privilege('authenticated','public.member_work(text,jsonb)','EXECUTE'),'old_exec',has_function_privilege('authenticated','public.member_work_before_points_batch(text,jsonb)','EXECUTE'))""")
+          assert perm=={'anon_exec':False,'auth_exec':True,'old_exec':False}
+          print('PASS atomic batch-points migration; no business rows modified')
+          PY
+      - name: Publish exact files and verify normal URLs
+        run: |
+          set -euo pipefail
+          publish_one() {
+            file="$1"; target="$2"; public="$3"; alias="$4"
+            timeout 80 npx --no-install tcb hosting deploy "$file" "$target" -e "$TCB_ENV_ID"
+            curl -fsSL --max-time 25 "$ORIGIN/$target?check=$GITHUB_RUN_ID" -o /tmp/points/verify
+            cmp "$file" /tmp/points/verify
+            urls=("$SITE$public")
+            if [ -n "$alias" ]; then urls+=("$SITE$alias"); fi
+            timeout 60 npx --no-install tcb gateway cache purge "${urls[@]}" -d wuhanmeide.com -e "$TCB_ENV_ID" -t url -y -w --json || true
+            for i in $(seq 1 6); do
+              ok=1
+              for url in "${urls[@]}"; do
+                curl -fsSL --max-time 20 "$url" -o /tmp/points/public && cmp -s "$file" /tmp/points/public || ok=0
+              done
+              if [ "$ok" = 1 ]; then echo "Verified $target"; return 0; fi
+              sleep 4
+            done
+            return 1
+          }
+          publish_one /tmp/points/demo-api.js demo/demo-api-single-v3.js /demo/demo-api-single-v3.js ""
+          for part in member-admin volunteer; do
+            publish_one "/tmp/points/live-$part.html" "domain-main-v2/$part/index.html" "/v2/$part/index.html" "/v2/$part/"
+            publish_one "/tmp/points/demo-$part.html" "demo/$part/start.html" "/demo/$part/start.html" ""
+          done
