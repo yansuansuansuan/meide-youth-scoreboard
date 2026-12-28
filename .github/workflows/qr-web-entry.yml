@@ -1,0 +1,102 @@
+name: Restore QR web entry with both scanner types and private membership IDs
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/qr-web-entry.yml']
+permissions:
+  contents: read
+concurrency:
+  group: meide-points-batch-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {kind: demo, target: demo/member/start.html, public: /demo/member/start.html}
+          - {kind: demo, target: demo/member-admin/start.html, public: /demo/member-admin/start.html}
+          - {kind: demo, target: demo/volunteer/start.html, public: /demo/volunteer/start.html}
+          - {kind: live, target: domain-main-v2/member/index.html, public: /v2/member/index.html, alias: /v2/member/}
+          - {kind: live, target: domain-main-v2/member-admin/index.html, public: /v2/member-admin/index.html, alias: /v2/member-admin/}
+          - {kind: live, target: domain-main-v2/volunteer/index.html, public: /v2/volunteer/index.html, alias: /v2/volunteer/}
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      ORIGIN: https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com
+      SITE: https://wuhanmeide.com
+      TARGET: ${{ matrix.target }}
+      PUBLIC: ${{ matrix.public }}
+      ALIAS: ${{ matrix.alias }}
+      KIND: ${{ matrix.kind }}
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Patch latest pages and test URL decoder
+        run: |
+          set -euo pipefail
+          curl -fsSL --max-time 30 "$ORIGIN/$TARGET?run=$GITHUB_RUN_ID" -o /tmp/orig
+          cat >/tmp/patch.py <<'PY'
+          import pathlib,sys,re,subprocess
+          s=pathlib.Path(sys.argv[1]).read_text();kind=sys.argv[3]
+          def one(a,b):
+           global s
+           assert s.count(a)==1,(a[:120],s.count(a));s=s.replace(a,b,1)
+          one("function codeCard(code){","""// MEIDE_QR_WEB_LINK_V1
+          function normalizeCheckinCode(raw){
+           let v=String(raw||'').trim().toUpperCase();if(/^MD-[0-9A-F]{32}$/.test(v))return v;
+           try{const u=new URL(String(raw||'').trim());if(u.origin!==location.origin||!/^\\/(?:v2\\/(?:volunteer|member-admin)\\/|demo\\/(?:volunteer|member-admin)\\/start\\.html)$/.test(u.pathname))return '';
+           const value=new URLSearchParams(u.hash.slice(1)).get('checkin')||'';v=value.toUpperCase();return /^MD-[0-9A-F]{32}$/.test(v)?v:'';}catch{return ''}
+          }
+          function linkedCheckin(code){
+           if(!/^MD-[0-9A-F]{32}$/.test(code))return code;
+           const path=DEMO?'/demo/volunteer/start.html':'/v2/volunteer/';
+           return location.origin+path+'#checkin='+encodeURIComponent(code);
+          }
+          function incomingCheckin(){const v=new URLSearchParams(location.hash.slice(1)).get('checkin');return /^MD-[0-9A-F]{32}$/.test(v||'')?v:''}
+          async function openIncomingCheckin(){
+           const member=incomingCheckin();if(!member||PORTAL==='family')return;
+           const choices=(data.events||[]).filter(e=>!e.closed&&(admin||['lead','sign'].includes(e.role)));
+           if(!choices.length){notice('暂无可签到的活动，请先确认本场岗位或联系工作人员。');return}
+           async function choose(e){history.replaceState(null,'',location.pathname+location.search);dismiss();eventId=e.id;section='roster';tab='events';await workspace();return scan(e,member)}
+           if(choices.length===1)return choose(choices[0]);
+           sheet('选择本次签到活动',hint('会员码已识别，请选择当前活动。'),...choices.map(e=>button(eventLabel(e),()=>choose(e),'sub')));
+          }
+          function codeCard(code){""")
+          one("qr.addData(code);qr.make();","qr.addData(linkedCheckin(code));qr.make();")
+          one("if(PORTAL==='family')home();else await workspace();","if(PORTAL==='family')home();else {await workspace();if(incomingCheckin())await openIncomingCheckin();}")
+          one("function scan(e){\n  const code=need(40)","function scan(e,initial=''){\n  const code=need(180)")
+          one("stop();out.replaceChildren();const value=code.value.trim().toUpperCase();","stop();out.replaceChildren();const value=normalizeCheckinCode(code.value);")
+          one("if(code.value.trim().toUpperCase()!==value)return;","if(normalizeCheckinCode(code.value)!==value)return;")
+          one("  stopMedia=stop;\n}","  stopMedia=stop;\n  if(initial){code.value=initial;return lookup()}\n}")
+          one("if(key!==PORTAL)nav.append(Object.assign(node('a','',name+'入口 ›'),{href:url}))","if(key!==PORTAL)nav.append(Object.assign(node('a','',name+'入口 ›'),{href:url+(incomingCheckin()&&key!=='family'?'#checkin='+encodeURIComponent(incomingCheckin()):'')}))")
+          pathlib.Path(sys.argv[2]).write_text(s)
+          m=[x for x in re.findall(r'<script(?:\s[^>]*)?>([\s\S]*?)</script>',s,re.I) if 'MEIDE_QR_WEB_LINK_V1' in x];assert len(m)==1
+          pathlib.Path('/tmp/qr-ui-check.js').write_text(m[0]);subprocess.run(['node','--check','/tmp/qr-ui-check.js'],check=True)
+          PY
+          python3 /tmp/patch.py /tmp/orig /tmp/new.html "$KIND"
+          cat >/tmp/qr-test.cjs <<'JS'
+          const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict');const s=fs.readFileSync('/tmp/new.html','utf8');const start=s.indexOf('function normalizeCheckinCode');const end=s.indexOf('async function openIncomingCheckin',start);const scope={URL,URLSearchParams,DEMO:process.argv[2]==='demo',location:{origin:'https://wuhanmeide.com',hash:''}};vm.createContext(scope);vm.runInContext(s.slice(start,end),scope);const code='MD-00000000000000000000000000000001',url=scope.linkedCheckin(code);assert.equal(scope.normalizeCheckinCode(url),code);assert.equal(scope.normalizeCheckinCode(code),code);assert.equal(scope.normalizeCheckinCode(url.replace('wuhanmeide.com','invalid.example')),'');assert.equal(scope.normalizeCheckinCode('https://wuhanmeide.com/unrelated#checkin='+code),'');assert.equal(scope.linkedCheckin('T-1234'),'T-1234');scope.location.hash='#checkin='+code;assert.equal(scope.incomingCheckin(),code);console.log('PASS web link QR, direct fragment and manual code, external origin rejected');
+          JS
+          node /tmp/qr-test.cjs "$KIND"
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Deploy and verify exact public path
+        run: |
+          set -euo pipefail
+          timeout 80 npx --no-install tcb hosting deploy /tmp/new.html "$TARGET" -e "$TCB_ENV_ID"
+          curl -fsSL --max-time 25 "$ORIGIN/$TARGET?check=$GITHUB_RUN_ID" -o /tmp/verified
+          cmp /tmp/new.html /tmp/verified
+          routes=("$SITE$PUBLIC")
+          if [ -n "$ALIAS" ]; then routes+=("$SITE$ALIAS"); fi
+          timeout 60 npx --no-install tcb gateway cache purge "${routes[@]}" -d wuhanmeide.com -e "$TCB_ENV_ID" -t url -y -w --json || true
+          for i in $(seq 1 6); do
+            ok=1
+            for url in "${routes[@]}"; do curl -fsSL --max-time 20 "$url" -o /tmp/public && cmp -s /tmp/new.html /tmp/public || ok=0; done
+            if [ "$ok" = 1 ]; then echo "Verified $PUBLIC"; exit 0;fi
+            sleep 4
+          done
+          exit 1
