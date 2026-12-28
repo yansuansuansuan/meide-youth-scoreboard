@@ -22,7 +22,7 @@ BEGIN
  BEGIN PERFORM public.member_work('report',p||'{"published":true}'::jsonb); RAISE EXCEPTION 'direct publish unexpectedly passed'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN PERFORM public.member_work('report_first_review',att||'{"templateId":"one"}'::jsonb); RAISE EXCEPTION 'volunteer approved'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  PERFORM set_config('request.jwt.claim.sub','qa-parent-a',true);
- ASSERT (public.member_work('dashboard')->'children'->0->'reports')='[]'::jsonb;
+ SELECT x INTO family FROM jsonb_array_elements(public.member_work('dashboard')->'children') x WHERE x->>'memberId'=m; ASSERT family->'reports'='[]'::jsonb;
  PERFORM set_config('request.jwt.claim.sub','qa-admin',true);
  PERFORM public.member_work('report_first_review',att||'{"templateId":"one"}'::jsonb);
  payload:=public.member_work('report_batch_export',att||'{"reviewerUsername":"qa-reviewer"}'::jsonb)->'payload';
@@ -34,14 +34,14 @@ BEGIN
  PERFORM public.member_work('report_batch_import',att||jsonb_build_object('batchId',batch,'reports','[{"key":"R001","comment":"{name}与伙伴合作完成任务。","advice":"分享成长收获。"}]'::jsonb));
  BEGIN PERFORM public.member_work('report_batch_review',att||jsonb_build_object('batchId',batch));RAISE EXCEPTION 'wrong reviewer';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  PERFORM set_config('request.jwt.claim.sub','qa-parent-a',true);
- ASSERT (public.member_work('dashboard')->'children'->0->'reports')='[]'::jsonb;
+ SELECT x INTO family FROM jsonb_array_elements(public.member_work('dashboard')->'children') x WHERE x->>'memberId'=m; ASSERT family->'reports'='[]'::jsonb;
  PERFORM set_config('request.jwt.claim.sub','qa-reviewer',true);
  r:=public.member_work('report_batch_review',att||jsonb_build_object('batchId',batch));ASSERT r->'reports'->0->>'name'=name;
  BEGIN PERFORM public.member_work('report_batch_publish',att||jsonb_build_object('batchId',batch,'confirm',true,'reviewedKeys','[]'::jsonb));RAISE EXCEPTION 'missing review unexpectedly passed';EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'请逐份复核后发布' THEN RAISE; END IF; END;
  r:=public.member_work('report_batch_publish',att||jsonb_build_object('batchId',batch,'confirm',true,'reviewedKeys','["R001"]'::jsonb));ASSERT (r->>'published')::int=1;
  PERFORM set_config('request.jwt.claim.sub','qa-parent-a',true);
- family:=public.member_work('dashboard')->'children'->0;
- ASSERT family->'reports'->0->>'comment'=name||'与伙伴合作完成任务。';
+ SELECT x INTO family FROM jsonb_array_elements(public.member_work('dashboard')->'children') x WHERE x->>'memberId'=m;
+ ASSERT family->'reports'->0->>'comment'=name||'与伙伴合作完成任务。', 'selected member final wording';
  ASSERT family->'reports'->0->'scores'->>'participation'='5' AND NOT(family->'reports'->0 ? 'rawComment');
  PERFORM set_config('request.jwt.claim.sub','qa-admin',true);
  r:=public.member_work('dashboard');ASSERT (r->'events'->0->'roster'->0->'report'->>'rawComment') LIKE '%12345678901%';
