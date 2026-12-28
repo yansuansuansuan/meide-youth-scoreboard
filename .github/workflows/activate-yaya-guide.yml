@@ -1,0 +1,65 @@
+name: Yaya site guide live and demo verification
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/activate-yaya-guide.yml', 'cloudbase/member/patch-yaya-site-guide.py']
+permissions:
+  contents: read
+concurrency:
+  group: yaya-site-guide
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      ORIGIN: https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com
+      SITE: https://wuhanmeide.com
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Validate current production and patch only chat
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/yaya-guide
+          curl -fsSL --max-time 20 "$ORIGIN/domain-main-v2/yaya-chat.js?check=$GITHUB_RUN_ID" -o /tmp/yaya-guide/original.js
+          echo "d137805539292844d9d577a4be74923d2f0110fe4959116b8bc4c6a522ee7b14  /tmp/yaya-guide/original.js" | sha256sum -c -
+          python3 cloudbase/member/patch-yaya-site-guide.py /tmp/yaya-guide/original.js /tmp/yaya-guide/live.js live
+          node --check /tmp/yaya-guide/live.js
+          node --check demo/yaya-chat-demo-v2.js
+          node <<'NODE'
+          const fs=require('fs'),vm=require('vm');
+          for(const f of ['/tmp/yaya-guide/live.js','demo/yaya-chat-demo-v2.js']){
+            const s=fs.readFileSync(f,'utf8');
+            const ctx={};vm.createContext(ctx);vm.runInContext(s.slice(s.indexOf('function guideIntent'),s.indexOf('function showGuide')),ctx);
+            for(const [q,w] of [['我怎么报名','signup'],['积分怎么算','intro'],['看看总积分榜','total'],['我想看活动榜','activity'],['孩子成长报告在哪','archive'],['二维码怎么打开','archive'],['查看往期精彩','gallery'],['我要注册','login'],['我今天有点难过',null]])if((ctx.guideIntent(q)?.[1]??null)!==w)throw Error(q);
+            if(!s.includes('/yaya-chat-api')||s.includes('请勿输入个人资料'))throw Error(f);
+            console.log(f+' 9 guide intents pass; AI fallback preserved');
+          }
+          NODE
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Deploy only the formal and demo chat scripts
+        run: |
+          npx --no-install tcb hosting deploy /tmp/yaya-guide/live.js domain-main-v2/yaya-chat.js -e "$TCB_ENV_ID"
+          npx --no-install tcb hosting deploy demo/yaya-chat-demo-v2.js demo/yaya-chat-demo-v2.js -e "$TCB_ENV_ID"
+      - name: Verify exact deployed bytes, original login route and untouched role pages
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 18); do
+            curl -fsSL --max-time 12 "$SITE/yaya-chat.js?guide=$GITHUB_RUN_ID-$i" -o /tmp/yaya-guide/public-live.js || true
+            curl -fsSL --max-time 12 "$SITE/demo/yaya-chat-demo-v2.js?guide=$GITHUB_RUN_ID-$i" -o /tmp/yaya-guide/public-demo.js || true
+            if cmp -s /tmp/yaya-guide/live.js /tmp/yaya-guide/public-live.js && cmp -s demo/yaya-chat-demo-v2.js /tmp/yaya-guide/public-demo.js; then
+              for path in / /demo/ai-start.html /v2/member/ /demo/member/start.html /v2/volunteer/ /demo/volunteer/start.html /v2/member-admin/; do curl -fsSL --max-time 12 "$SITE$path" -o /dev/null; done
+              echo "Yaya guide live + demo exact-byte verification passed."
+              exit 0
+            fi
+            sleep 4
+          done
+          exit 1
