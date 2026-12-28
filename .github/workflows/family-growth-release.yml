@@ -1,0 +1,59 @@
+name: Restore family six-dimension and growth-history view
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/family-growth-release.yml']
+permissions:
+  contents: read
+concurrency:
+  group: meide-points-batch-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {kind: demo, target: demo/member/start.html, public: /demo/member/start.html}
+          - {kind: live, target: domain-main-v2/member/index.html, public: /v2/member/index.html, alias: /v2/member/}
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      ORIGIN: https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com
+      SITE: https://wuhanmeide.com
+      TARGET: ${{ matrix.target }}
+      PUBLIC: ${{ matrix.public }}
+      ALIAS: ${{ matrix.alias }}
+      KIND: ${{ matrix.kind }}
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Patch latest family page and preserve other portal functions
+        run: |
+          set -euo pipefail
+          curl -fsSL --max-time 30 "$ORIGIN/$TARGET?run=$GITHUB_RUN_ID" -o /tmp/orig
+          python3 cloudbase/member/patch-family-growth-v1.py /tmp/orig /tmp/new.html
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Deploy and verify exact public path
+        run: |
+          set -euo pipefail
+          timeout 80 npx --no-install tcb hosting deploy /tmp/new.html "$TARGET" -e "$TCB_ENV_ID"
+          curl -fsSL --max-time 25 "$ORIGIN/$TARGET?check=$GITHUB_RUN_ID" -o /tmp/verified
+          cmp /tmp/new.html /tmp/verified
+          routes=("$SITE$PUBLIC")
+          if [ -n "$ALIAS" ]; then routes+=("$SITE$ALIAS"); fi
+          timeout 60 npx --no-install tcb gateway cache purge "${routes[@]}" -d wuhanmeide.com -e "$TCB_ENV_ID" -t url -y -w --json || true
+          for i in $(seq 1 6); do
+            ok=1
+            for url in "${routes[@]}"; do curl -fsSL --max-time 20 "$url" -o /tmp/public && cmp -s /tmp/new.html /tmp/public || ok=0; done
+            if [ "$ok" = 1 ]; then echo "Verified $PUBLIC"; exit 0;fi
+            sleep 4
+          done
+          exit 1
