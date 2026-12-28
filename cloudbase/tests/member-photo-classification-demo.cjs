@@ -1,0 +1,20 @@
+const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict'),{webcrypto}=require('node:crypto');
+const mem=new Map(),ls={getItem:k=>mem.get(k)||null,setItem:(k,v)=>mem.set(k,v),removeItem:k=>mem.delete(k)};
+const scope={window:{},localStorage:ls,sessionStorage:{},document:{addEventListener:()=>{}},crypto:webcrypto,location:{pathname:'/demo/volunteer/start.html'},TextEncoder,console};vm.createContext(scope);vm.runInContext(fs.readFileSync(process.argv[2],'utf8'),scope);
+const r=(a,data={},token='demo-admin')=>scope.window.MeideDemo.request('/rpc/member_work',{p_action:a,p_data:data},false,token);
+(async()=>{
+ const v='demo-volunteer',parent='demo-seed-parent',d=await r('dashboard'),ev=d.events.find(e=>!e.closed),e={eventId:ev.id},kids=ev.roster.filter(c=>c.group==='红组').slice(0,2),ids=kids.map(c=>c.memberId);assert.equal(ids.length,2);
+ let info=await r('photo_classified_upload',{...e,kind:'group',group:'红组',members:ids,data:'data:image/jpeg;base64,AAAA'},v);
+ let event=(await r('dashboard')).events.find(x=>x.id===ev.id),pics=event.roster.flatMap(c=>c.photos).filter(p=>p.assetId===info.assetId);assert.equal(pics.length,2);
+ await r('moderate',{...e,photoId:pics[0].id,status:'select'});
+ event=(await r('dashboard')).events.find(x=>x.id===ev.id);assert.ok(event.roster.flatMap(c=>c.photos).filter(p=>p.assetId===info.assetId).every(p=>p.status==='select'));
+ await assert.rejects(r('photo_classified_upload',{...e,kind:'group',members:ids,data:'data:image/jpeg;base64,AAAA'},v));
+ let progress=await r('photo_progress',e,v);assert.equal(progress.rows.filter(x=>ids.includes(kids.find(c=>c.name===x.name)?.memberId)&&x.groupPhotos===1).length,2);
+ const scene=await r('photo_classified_upload',{...e,kind:'scene',members:[],noIdentifiablePeople:true,data:'data:image/jpeg;base64,BBBB'},v);
+ assert.ok((await r('photo_scene_list',e,v)).rows.some(x=>x.id===scene.assetId));await assert.rejects(r('photo_scene_list',e,parent));
+ await r('photo_return',{...e,photoId:pics[0].id});await r('photo_restore',{...e,photoId:pics[0].id});await r('moderate',{...e,photoId:pics[0].id,status:'approved'});
+ await r('consent',{...e,memberId:kids[0].memberId,consent:false},parent);
+ for(const p of pics)await assert.rejects(r('image',{photoId:p.id}));
+ progress=await r('photo_progress',e,v);assert.ok(progress.rows.every(x=>x.groupPhotos===0));
+ console.log('PASS group multi-tag, one moderation, duplicate, no-person scene, shared-photo revocation');
+})().catch(e=>{console.error(e);process.exitCode=1});
