@@ -1,0 +1,55 @@
+name: Diagnose YaYa gateway pinned version after code update
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/yaya-live-version-check.yml']
+permissions:
+  contents: read
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Verify date-only code and current route mapping
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/yaya-latest
+          npx --no-install tcb fn code download yaya-chat-api /tmp/yaya-latest -e "$TCB_ENV_ID" >/tmp/yaya-download 2>&1
+          python3 - <<'PY'
+          import pathlib,hashlib
+          files=[p for p in pathlib.Path('/tmp/yaya-latest').rglob('*.js') if 'node_modules' not in p.parts and '演示已结束' in p.read_text(errors='ignore')]
+          assert len(files)==1; s=files[0].read_text()
+          print('Latest date-only patch verified:', '2027-01-16T00:00:00+08:00' in s and hashlib.sha256(s.replace('2027-01-16T00:00:00+08:00','2026-12-26T00:00:00+08:00',1).encode()).hexdigest()=='f55573bc73d43985783151482582d4eb369d57f6d1369f0ed453fbfa6ad9d25d')
+          print('Latest old date still present:', '2026-12-26T00:00:00+08:00' in s)
+          print('Main source relative path:',str(files[0].relative_to('/tmp/yaya-latest')))
+          PY
+          npx --no-install tcb gateway route list -e "$TCB_ENV_ID" -d wuhanmeide.com --path /yaya-chat-api --json >/tmp/yaya-route.json
+          python3 - <<'PY'
+          import json,pathlib,re
+          d=json.loads(pathlib.Path('/tmp/yaya-route.json').read_text())
+          def walk(x):
+           if isinstance(x,dict):
+            path=x.get('path',x.get('Path'))
+            if path=='/yaya-chat-api':
+             print('Route resource version/type:',{k:v for k,v in x.items() if k.lower() in ('path','upstreamresourcename','upstreamresourcetype','upstreamresourceversion','enableauth','enable') and isinstance(v,(str,bool)) and len(str(v))<120})
+            for v in x.values():walk(v)
+           elif isinstance(x,list):
+            for v in x:walk(v)
+          walk(d)
+          PY
+          npx --no-install tcb fn get-route yaya-chat-api -e "$TCB_ENV_ID" >/tmp/yaya-alias 2>&1 || true
+          python3 - <<'PY'
+          import pathlib,re
+          s=pathlib.Path('/tmp/yaya-alias').read_text(errors='ignore')
+          for line in s.splitlines():
+           if re.search(r'\$LATEST|\$DEFAULT|\b[0-9]{1,3}%\b|流量',line) and not re.search(r'key|token|secret|https?://',line,re.I):print('Alias:',line[:120])
+          PY
+          rm -rf /tmp/yaya-latest /tmp/yaya-route.json /tmp/yaya-alias /tmp/yaya-download
