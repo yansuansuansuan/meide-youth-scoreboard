@@ -52,12 +52,12 @@ jobs:
           for part in member member-admin volunteer; do
             mkdir -p "/tmp/meide-demo/demo/$part"
             curl -fsSL --max-time 30 "https://wuhanmeide.com/demo/$part/start.html?run=$GITHUB_RUN_ID" -o "/tmp/$part.orig"
-            if [ "$part" = member ]; then cp "/tmp/$part.orig" "/tmp/meide-demo/demo/$part/start.html"; else
+            if [ "$part" = member ] || grep -q MEIDE_EVENT_GROUP_V1 "/tmp/$part.orig"; then cp "/tmp/$part.orig" "/tmp/meide-demo/demo/$part/start.html"; else
             python3 cloudbase/member/patch-event-group-v1.py "/tmp/$part.orig" "/tmp/meide-demo/demo/$part/start.html" ui; fi
           done
           curl -fsSL --max-time 30 "https://wuhanmeide.com/demo/demo-api-single-v3.js?run=$GITHUB_RUN_ID" -o /tmp/api.orig
           curl -fsSL --max-time 30 "https://wuhanmeide.com/demo/config.js?run=$GITHUB_RUN_ID" -o /tmp/meide-demo/demo/config.js
-          python3 cloudbase/member/patch-event-group-v1.py /tmp/api.orig /tmp/meide-demo/demo/demo-api-single-v3.js api
+          if grep -q MEIDE_EVENT_GROUP_V1 /tmp/api.orig; then cp /tmp/api.orig /tmp/meide-demo/demo/demo-api-single-v3.js; else python3 cloudbase/member/patch-event-group-v1.py /tmp/api.orig /tmp/meide-demo/demo/demo-api-single-v3.js api; fi
           node --check /tmp/meide-demo/demo/demo-api-single-v3.js
       - run: npm install --no-save --no-package-lock playwright
       - run: npx playwright install --with-deps chromium

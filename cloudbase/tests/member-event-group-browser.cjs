@@ -20,7 +20,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
   await v.getByRole('button',{name:'查看负责人及活动群',exact:true}).click();await v.getByText('本场负责人：虚构回归测试负责人',{exact:true}).waitFor();await v.locator('#close').click();
   const result=await v.evaluate(async()=>{const rpc=(action,p)=>MeideDemo.request('/v1/rdb/rest/rpc/member_work',{p_action:action,p_data:p},false,'demo-volunteer');const d=await rpc('dashboard',{});const e=d.events.find(e=>!e.closed);let denySave=false,denyParent=false;try{await rpc('event_group_save',{eventId:e.id,leader:'非法'})}catch{denySave=true}try{await MeideDemo.request('/v1/rdb/rest/rpc/member_work',{p_action:'event_group_get',p_data:{eventId:e.id}},false,'demo-seed-parent')}catch{denyParent=true}return {denySave,denyParent}});
   assert.deepEqual(result,{denySave:true,denyParent:true}); 
-  const f=await ctx.newPage();f.on('pageerror',e=>errs.push(e.message));await f.goto(base+'/demo/member/start.html');await f.getByText('演示小芽',{exact:false}).first().waitFor();
+  const f=await ctx.newPage();f.on('pageerror',e=>errs.push(e.message));await f.goto(base+'/demo/member/start.html');await f.locator('#app').getByText('演示小芽',{exact:false}).first().waitFor();
   for(const width of [320,390,540,768,1116,1440])for(const page of [p,v,f]){
    await page.setViewportSize({width,height:844});await page.waitForTimeout(100);
    const geometry=await page.evaluate(()=>({vw:innerWidth,sw:document.documentElement.scrollWidth,app:document.querySelector('#app')?.getBoundingClientRect().width}));
