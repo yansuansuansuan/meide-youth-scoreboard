@@ -9,12 +9,12 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
   const p=await ctx.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));
   await p.goto(base+'/demo/member-admin/start.html');await p.getByRole('button',{name:'活动管理',exact:true}).click();await p.getByRole('button',{name:'人员分工',exact:true}).click();
   await p.getByRole('button',{name:'设置负责人及群码',exact:true}).click();await p.getByLabel('本场负责人',{exact:true}).fill('虚构回归测试负责人');
-  const qr=await p.evaluate(()=>{const q=qrcode(0,'M');q.addData('MEIDE DEMO TEST ONLY');q.make();return q.createDataURL(7,12)});
-  const png=Buffer.from(qr.split(',')[1],'base64');
+  const qr=await p.evaluate(()=>{const q=qrcode(0,'M');q.addData('MEIDE DEMO TEST ONLY');q.make();return q.createDataURL(14,30)});
+  
   // qrcode-generator exports a GIF; provide browser-converted PNG to match supported image MIME.
   const pngData=await p.evaluate(async src=>{const im=new Image();im.src=src;await im.decode();const c=document.createElement('canvas');c.width=im.width;c.height=im.height;c.getContext('2d').drawImage(im,0,0);return c.toDataURL('image/png')},qr);
   await p.getByLabel('群二维码（替换时上传）').setInputFiles({name:'fictional-test-group.png',mimeType:'image/png',buffer:Buffer.from(pngData.split(',')[1],'base64')});
-  await p.getByRole('button',{name:'保存负责人及群码',exact:true}).click();await p.getByText('负责人及群码已保存',{exact:true}).waitFor();
+  await p.getByRole('button',{name:'保存负责人及群码',exact:true}).click();await p.waitForFunction(()=>!!document.querySelector('#message')?.textContent||!!document.querySelector('#warning')?.textContent,{},{timeout:12000});assert.equal(await p.locator('#warning').textContent(),'');assert.match(await p.locator('#message').textContent(),/负责人及群码已保存/);
   const v=await ctx.newPage();v.on('pageerror',e=>errs.push(e.message));await v.goto(base+'/demo/volunteer/start.html');await v.getByRole('button',{name:'现场工作',exact:true}).click();
   await v.getByText('本场负责人：虚构回归测试负责人',{exact:true}).waitFor();assert.ok(await v.getByAltText('本场活动群二维码').isVisible());await v.locator('#close').click();
   await v.getByRole('button',{name:'查看负责人及活动群',exact:true}).click();await v.getByText('本场负责人：虚构回归测试负责人',{exact:true}).waitFor();await v.locator('#close').click();

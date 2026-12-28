@@ -39,7 +39,7 @@ async function editEventGroup(e){
  sheet('本场负责人及群码',hint(eventLabel(e)),groupPicture(c.qr)||hint('尚未上传群二维码'),form(async()=>{
   const f=file.files[0];if(clear.checked&&f)throw new UserError('请只选择替换或清除其中一种');
   let qr=null;
-  if(f){qr=await compress(f);const image=await createImageBitmap(await (await fetch(qr)).blob());try{
+  if(f){qr=await compress(f);const image=await createImageBitmap(new Blob([Uint8Array.from(atob(qr.split(',')[1]),x=>x.charCodeAt(0))],{type:'image/jpeg'}));try{
    const canvas=node('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});canvas.width=image.width;canvas.height=image.height;ctx.drawImage(image,0,0);
    const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);if(!jsQR(pixels.data,pixels.width,pixels.height))throw new UserError('未识别到清晰二维码，请重新选择图片');
   }finally{image.close()}}
