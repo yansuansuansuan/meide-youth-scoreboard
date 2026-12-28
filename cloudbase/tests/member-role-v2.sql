@@ -1,0 +1,33 @@
+BEGIN;
+INSERT INTO auth.users(sub,username) VALUES('role-a','role-a'),('role-b','role-b'),('role-c','role-c');
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE ev text;c jsonb;e jsonb;v jsonb;k text;
+BEGIN
+ PERFORM set_config('request.jwt.claim.sub','qa-admin',true);
+ ev:=public.member_work('create_event',jsonb_build_object('title','角色测试','date',current_date))->>'id';e:=jsonb_build_object('eventId',ev);
+ PERFORM public.member_work('assign',e||'{"username":"role-a","role":"lead","group":"红组"}');
+ PERFORM public.member_work('assign',e||'{"username":"role-b","role":"lead","group":"红组"}');
+ BEGIN PERFORM public.member_work('assign',e||'{"username":"role-c","role":"lead","group":"红组"}');RAISE EXCEPTION 'capacity incorrectly passed';EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'该组两位带队志愿者名额已满' THEN RAISE;END IF;END;
+ PERFORM public.member_work('assign',e||'{"username":"role-c","role":"sign","eligibleRoles":["sign"]}');
+ PERFORM set_config('request.jwt.claim.sub','role-c',true);
+ v:=public.member_work('dashboard')->'events'->0;ASSERT v->'eligibleRoles'='["sign"]'::jsonb;
+ BEGIN PERFORM public.member_work('self_assign',e||'{"role":"stall"}');RAISE EXCEPTION 'role grant incorrectly passed';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ PERFORM set_config('request.jwt.claim.sub','role-a',true);
+ ASSERT (public.member_work('dashboard')->'events'->0->>'canChangeRole')='true';
+ PERFORM public.member_work('self_assign',e||'{"role":"stall"}');
+ ASSERT (public.member_work('dashboard')->'events'->0->>'role')='stall';
+ PERFORM public.member_work('self_assign',e||'{"role":"sign"}');
+ PERFORM set_config('request.jwt.claim.sub','qa-parent-a',true);
+ c:=public.member_get_own()->'children'->0;k:=c->>'memberCode';
+ PERFORM set_config('request.jwt.claim.sub','role-a',true);
+ PERFORM public.member_work('attend',e||jsonb_build_object('code',k,'group','黄组'));
+ ASSERT (public.member_work('dashboard')->'events'->0->>'canChangeRole')='false';
+ BEGIN PERFORM public.member_work('self_assign',e||'{"role":"stall"}');RAISE EXCEPTION 'work lock incorrectly passed';EXCEPTION WHEN OTHERS THEN IF SQLERRM<>'已有现场工作记录，请由负责人协助调整' THEN RAISE;END IF;END;
+ PERFORM set_config('request.jwt.claim.sub','qa-admin',true);
+ v:=public.member_work('dashboard')->'events'->0; ASSERT jsonb_array_length(v->'assignments')=3;
+ ASSERT EXISTS(SELECT FROM jsonb_array_elements(v->'assignments') x WHERE x->>'username'='role-a' AND x->>'role'='sign');
+ BEGIN PERFORM public.member_work_before_role_v2('dashboard','{}');RAISE EXCEPTION 'legacy endpoint callable';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+END $$;
+ROLLBACK;
+SELECT 'PASS scoped self-role, capacity, existing activity work lock' AS result;
