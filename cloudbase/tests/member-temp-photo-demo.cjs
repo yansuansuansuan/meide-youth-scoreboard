@@ -1,0 +1,32 @@
+const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict'),{webcrypto}=require('node:crypto');
+const mem=new Map(),ls={getItem:k=>mem.get(k)||null,setItem:(k,v)=>mem.set(k,v),removeItem:k=>mem.delete(k)};
+const scope={window:{},localStorage:ls,sessionStorage:{},document:{addEventListener:()=>{}},crypto:webcrypto,location:{pathname:'/demo/volunteer/start.html'},TextEncoder,console};
+vm.createContext(scope);vm.runInContext(fs.readFileSync(process.argv[2],'utf8'),scope);
+const r=(a,data={},token='demo-admin')=>scope.window.MeideDemo.request('/rpc/member_work',{p_action:a,p_data:data},false,token);
+(async()=>{
+ const eventId=(await r('create_event',{title:'临时桥接虚构测试',date:'2026-12-28',venue:'测试'})).id;
+ const e={eventId},vol='demo-volunteer',parent='demo-seed-parent';
+ await r('assign',{...e,username:'19900000002',role:'lead',group:'红组'});
+ const {code}=await r('temporary',{...e,name:'虚构临时孩子',group:'红组'},vol);
+ const list=(await r('temp_list',e,vol)).rows;assert.equal(list.length,1);assert.equal(list[0].code,code);
+ const tempId=list[0].id;
+ await r('temp_points',{...e,tempId,delta:2,reason:'虚构公益活动',nonce:webcrypto.randomUUID()},vol);
+ await r('temp_report',{...e,tempId,scores:{participation:5,responsibility:4,cooperation:5,communication:4,empathy:5,reflection:4},comment:'虚构成长记录'},vol);
+ await r('temp_sale',{...e,tempId,item:'贴纸',pay:'现金',qty:1,cents:200,nonce:webcrypto.randomUUID()});
+ await assert.rejects(r('temp_list',e,parent));
+ const family=await r('dashboard',{},parent),memberId=family.children[0].memberId;
+ await r('link',{memberId,code},parent);const l=(await r('dashboard')).links.find(x=>x.tempId===tempId);
+ assert.ok(l);await r('link_status',{linkId:l.id,status:'approved'});
+ assert.equal((await r('temp_list',e)).rows.length,0);
+ const event=(await r('dashboard')).events.find(ev=>ev.id===eventId);
+ assert.equal(event.roster[0].report.comment,'虚构成长记录');assert.equal(event.roster[0].report.published,false);assert.equal(event.entries.find(v=>v.reason==='虚构公益活动').delta,2);assert.equal(event.sales[0].memberId,memberId);
+ await assert.rejects(r('link_status',{linkId:l.id,status:'approved'}));
+ await r('photo',{...e,memberId,data:'data:image/jpeg;base64,AAAA'},vol);
+ const ph=(await r('dashboard')).events.find(ev=>ev.id===eventId).roster[0].photos[0];
+ await r('moderate',{...e,photoId:ph.id,status:'approved'});await r('image',{photoId:ph.id},parent);
+ await r('photo_return',{...e,photoId:ph.id});await assert.rejects(r('image',{photoId:ph.id},parent));await r('image',{photoId:ph.id});
+ await r('photo_restore',{...e,photoId:ph.id});await assert.rejects(r('image',{photoId:ph.id},parent));
+ await r('moderate',{...e,photoId:ph.id,status:'approved'});await r('image',{photoId:ph.id},parent);
+ await r('moderate',{...e,photoId:ph.id,status:'rejected'});await assert.rejects(r('image',{photoId:ph.id}));await assert.rejects(r('photo_restore',{...e,photoId:ph.id}));
+ console.log('PASS temporary code -> points/report/sale -> verified family link; photo quarantine/restore and permanent deletion');
+})().catch(e=>{console.error(e);process.exitCode=1})

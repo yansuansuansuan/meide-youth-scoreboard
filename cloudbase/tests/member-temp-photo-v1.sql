@@ -8,11 +8,12 @@ BEGIN
  PERFORM set_config('request.jwt.claim.sub','qa-admin',true);ev:=(public.member_work('create_event',jsonb_build_object('title','临时活动桥接','date',current_date))->>'id')::uuid;e:=jsonb_build_object('eventId',ev);
  PERFORM public.member_work('assign',e||'{"username":"qa-volunteer","role":"lead","group":"红组"}');
  PERFORM public.member_work('assign',e||'{"username":"qa-temp-stall","role":"stall"}');
- PERFORM set_config('request.jwt.claim.sub','qa-volunteer',true);
  code:=public.member_work('temporary',e||'{"name":"虚构孩子","group":"红组"}')->>'code';
+ PERFORM set_config('request.jwt.claim.sub','qa-volunteer',true);
  t:=public.member_work('temp_list',e)->'rows'->0;temp:=(t->>'id')::uuid;ASSERT t->>'code'=code;
  PERFORM public.member_work('temp_points',e||jsonb_build_object('tempId',temp,'delta',2.5,'nonce',gen_random_uuid(),'reason','虚构公益活动'));
  PERFORM public.member_work('temp_report',e||jsonb_build_object('tempId',temp,'comment','虚构成长记录','scores','{"participation":5,"responsibility":4,"cooperation":3,"communication":2,"empathy":1,"reflection":null}'::jsonb));
+ BEGIN PERFORM public.member_work('self_assign',e||'{"role":"stall"}'::jsonb); RAISE EXCEPTION 'staged work not locked'; EXCEPTION WHEN OTHERS THEN IF SQLERRM NOT LIKE '已有现场工作记录%' THEN RAISE; END IF; END;
  PERFORM set_config('request.jwt.claim.sub','qa-temp-stall',true);
  ASSERT public.member_work('temp_list',e)->'rows'->0->>'report' IS NULL;
  PERFORM public.member_work('temp_sale',e||jsonb_build_object('tempId',temp,'nonce',gen_random_uuid(),'item','演示贴纸','qty',1,'pay','现金','cents',200));
@@ -28,8 +29,9 @@ BEGIN
  ASSERT r->'sales'->0->>'memberId'=member_id;
  BEGIN PERFORM public.member_work('link_status',jsonb_build_object('linkId',l,'status','approved')); RAISE EXCEPTION 'repeated link'; EXCEPTION WHEN OTHERS THEN IF SQLERRM NOT LIKE '请刷新关联申请%' THEN RAISE; END IF; END;
  PERFORM set_config('request.jwt.claim.sub','qa-parent-a',true);
- ASSERT (public.member_work('dashboard')->'children'->0->>'balance')::numeric>=22.5;
- ASSERT public.member_work('dashboard')->'children'->0->'reports'='[]';
+ SELECT x INTO r FROM jsonb_array_elements(public.member_work('dashboard')->'children') x WHERE x->>'memberId'=member_id;
+ ASSERT (r->>'balance')::numeric>=22.5,'verified child balance';
+ ASSERT r->'reports'='[]','draft must remain private';
  PERFORM public.member_work('consent',e||jsonb_build_object('memberId',member_id,'consent',true));
  PERFORM set_config('request.jwt.claim.sub','qa-volunteer',true);
  -- JPEG fixture from existing validated member-work regression.

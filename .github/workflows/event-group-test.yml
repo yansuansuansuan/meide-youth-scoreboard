@@ -2,7 +2,7 @@ name: Event group entry and mobile regression candidate
 on:
   push:
     branches: [dot/dec25-domain-demo]
-    paths: ['.github/workflows/event-group-test.yml','cloudbase/release/event-group-v1-candidate.sql','cloudbase/member/patch-event-group-v1.py','cloudbase/tests/member-event-group*']
+    paths: ['.github/workflows/event-group-test.yml','cloudbase/release/event-group-v1-candidate.sql','cloudbase/member/patch-event-group-v1.py','cloudbase/tests/member-event-group*','cloudbase/member/patch-family-growth-v1.py']
 permissions:
   contents: read
 jobs:
@@ -52,7 +52,9 @@ jobs:
           for part in member member-admin volunteer; do
             mkdir -p "/tmp/meide-demo/demo/$part"
             curl -fsSL --max-time 30 "https://wuhanmeide.com/demo/$part/start.html?run=$GITHUB_RUN_ID" -o "/tmp/$part.orig"
-            if [ "$part" = member ] || grep -q MEIDE_EVENT_GROUP_V1 "/tmp/$part.orig"; then cp "/tmp/$part.orig" "/tmp/meide-demo/demo/$part/start.html"; else
+            if [ "$part" = member ]; then
+              if grep -q "function growthExperiences" "/tmp/$part.orig"; then cp "/tmp/$part.orig" "/tmp/meide-demo/demo/$part/start.html"; else python3 cloudbase/member/patch-family-growth-v1.py "/tmp/$part.orig" "/tmp/meide-demo/demo/$part/start.html"; fi
+            elif grep -q MEIDE_EVENT_GROUP_V1 "/tmp/$part.orig"; then cp "/tmp/$part.orig" "/tmp/meide-demo/demo/$part/start.html"; else
             python3 cloudbase/member/patch-event-group-v1.py "/tmp/$part.orig" "/tmp/meide-demo/demo/$part/start.html" ui; fi
           done
           curl -fsSL --max-time 30 "https://wuhanmeide.com/demo/demo-api-single-v3.js?run=$GITHUB_RUN_ID" -o /tmp/api.orig

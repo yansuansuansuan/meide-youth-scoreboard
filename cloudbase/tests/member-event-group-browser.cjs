@@ -21,6 +21,8 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
   const result=await v.evaluate(async()=>{const rpc=(action,p)=>MeideDemo.request('/v1/rdb/rest/rpc/member_work',{p_action:action,p_data:p},false,'demo-volunteer');const d=await rpc('dashboard',{});const e=d.events.find(e=>!e.closed);let denySave=false,denyParent=false;try{await rpc('event_group_save',{eventId:e.id,leader:'非法'})}catch{denySave=true}try{await MeideDemo.request('/v1/rdb/rest/rpc/member_work',{p_action:'event_group_get',p_data:{eventId:e.id}},false,'demo-seed-parent')}catch{denyParent=true}return {denySave,denyParent}});
   assert.deepEqual(result,{denySave:true,denyParent:true}); 
   const f=await ctx.newPage();f.on('pageerror',e=>errs.push(e.message));await f.goto(base+'/demo/member/start.html');await f.locator('#app').getByText('演示小芽',{exact:false}).first().waitFor();
+  assert.equal(await f.locator('.family-dimension').count(),6);await f.getByRole('button',{name:'查看六维详情'}).click();
+  await f.getByText('历次成长观察',{exact:true}).waitFor();assert.ok(await f.locator('.growth-trend-row').count()>=2);await f.getByLabel('查看成长维度').selectOption('empathy');assert.ok(await f.locator('.growth-trend-row').count()>=2);await f.locator('#close').click();
   for(const width of [320,390,540,768,1116,1440])for(const page of [p,v,f]){
    await page.setViewportSize({width,height:844});await page.waitForTimeout(100);
    const geometry=await page.evaluate(()=>({vw:innerWidth,sw:document.documentElement.scrollWidth,app:document.querySelector('#app')?.getBoundingClientRect().width}));

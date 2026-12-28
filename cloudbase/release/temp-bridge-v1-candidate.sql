@@ -26,6 +26,24 @@ DECLARE uid_now text:=auth.uid(); ctx jsonb; is_admin boolean; ev uuid; tr publi
  role_name text; group_name text; rows jsonb; r jsonb; link_row public.mdx_links; target_child uuid; amount numeric;
  n uuid; reason_text text; report_scores jsonb; observation text; staged public.mdx_temp_reports;
 BEGIN
+ IF p_action='self_assign' THEN
+  ctx:=public.member_context();
+  IF coalesce((ctx->>'volunteer')::boolean,false) IS TRUE THEN
+   ev:=(p_data->>'eventId')::uuid;
+   PERFORM FROM public.mdx_events WHERE id=ev FOR UPDATE;
+   IF EXISTS(SELECT FROM public.mdx_temp_points p JOIN public.mdx_temp t ON t.id=p.temp_id WHERE t.event_id=ev AND p.actor=uid_now)
+    OR EXISTS(SELECT FROM public.mdx_temp_reports p JOIN public.mdx_temp t ON t.id=p.temp_id WHERE t.event_id=ev AND p.actor=uid_now) THEN RAISE EXCEPTION '已有现场工作记录，请由负责人协助调整'; END IF;
+  END IF;
+  RETURN public.member_work_before_temp_v1(p_action,p_data);
+ END IF;
+ IF p_action='dashboard' THEN
+  r:=public.member_work_before_temp_v1(p_action,p_data);ctx:=public.member_context();
+  IF coalesce((ctx->>'volunteer')::boolean,false) THEN
+   SELECT coalesce(jsonb_agg(x||CASE WHEN EXISTS(SELECT FROM public.mdx_temp_points p JOIN public.mdx_temp t ON t.id=p.temp_id WHERE t.event_id=(x->>'id')::uuid AND p.actor=uid_now) OR EXISTS(SELECT FROM public.mdx_temp_reports p JOIN public.mdx_temp t ON t.id=p.temp_id WHERE t.event_id=(x->>'id')::uuid AND p.actor=uid_now) THEN '{"canChangeRole":false}'::jsonb ELSE '{}'::jsonb END ORDER BY ord),'[]') INTO rows FROM jsonb_array_elements(r->'events') WITH ORDINALITY z(x,ord);
+   r:=jsonb_set(r,'{events}',rows);
+  END IF;
+  RETURN r;
+ END IF;
  IF p_action NOT IN ('temp_list','temp_points','temp_report','temp_sale','link_status') OR p_action IS NULL THEN RETURN public.member_work_before_temp_v1(p_action,p_data); END IF;
  IF jsonb_typeof(p_data) IS DISTINCT FROM 'object' OR octet_length(p_data::text)>420000 THEN RAISE EXCEPTION '请求格式有误'; END IF;
  ctx:=public.member_context();is_admin:=coalesce((ctx->>'staff')::boolean,false);
