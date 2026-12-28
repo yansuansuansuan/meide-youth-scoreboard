@@ -93,9 +93,21 @@
   d.demoHiddenEvents=d.events.filter(e=>e.id!==ongoing.id&&e.id!==past.id).map(e=>e.id);
   d.volunteerDemoV2=true;write(d);return d;
  }
- function read(){try{return seedVolunteerDemo(ensureDemoRoster(seed(JSON.parse(localStorage.getItem(KEY))||init())))}catch{return seedVolunteerDemo(ensureDemoRoster(seed(init())))}}
+ // MEIDE_REPORT_TEMPLATES_V1: two shared templates per fictional demo event.
+ function reportTemplatesFor(e){
+  const winter=e.title==='冬日暖心公益实践';
+  return winter?[
+   {id:'warm-1',label:'活动叙事版',body:'在本次活动中，{name}参加了“红领巾双语小先生”培训，学习小导游的礼仪与表达技巧，随后走进关爱自闭症儿童的公益市集，为星星的孩子献出一份爱心。本次活动着重培养同理心与沟通表达能力，引导孩子在合作中主动关照他人、勇于尝试、承担责任，并学会反思和分享。'},
+   {id:'warm-2',label:'简洁成长版',body:'这次冬日暖心公益实践，{name}体验了小导游礼仪、双语表达和关爱自闭症儿童的公益市集。活动围绕沟通表达、同理心与团队合作展开，让孩子在真实公益场景中理解善意与责任。'}
+  ]:[
+   {id:'practice-1',label:'活动叙事版',body:'在本次活动中，{name}参加了“{title}”。活动通过小组任务、沟通互动和公益实践，引导孩子认识自己的能力，在伙伴协作中学习主动参与、表达、承担责任，以及关照他人。'},
+   {id:'practice-2',label:'简洁成长版',body:'这次“{title}”，{name}和小伙伴一起体验社会实践。课程围绕团队合作、表达与同理心展开，鼓励孩子勇于尝试、发现善意并分享自己的收获。'}
+  ];
+ }
+ function ensureReportTemplates(d){let changed=false;for(const e of d.events||[]){if(!Array.isArray(e.reportTemplates)||e.reportTemplates.length<2){e.reportTemplates=reportTemplatesFor(e);changed=true}}if(changed)write(d);return d}
+ function read(){try{return ensureReportTemplates(seedVolunteerDemo(ensureDemoRoster(seed(JSON.parse(localStorage.getItem(KEY))||init()))))}catch{return ensureReportTemplates(seedVolunteerDemo(ensureDemoRoster(seed(init()))))}}
  function write(d){localStorage.setItem(KEY,JSON.stringify(d))}
- if(!localStorage.getItem(KEY))write(seedVolunteerDemo(ensureDemoRoster(seed(init()))));else read();
+ if(!localStorage.getItem(KEY))write(ensureReportTemplates(seedVolunteerDemo(ensureDemoRoster(seed(init())))));else read();
  function fail(m){throw new Error(m)}
  const copy=o=>JSON.parse(JSON.stringify(o));
  const phoneOf=x=>String(x||'').replace(/^\+86\s*/,'');
@@ -162,7 +174,8 @@
   else if(a==='confirm_service'){admin();e.confirmed=true;e.points=5;let v=e.assignments.find(x=>x.username===q.username);if(v)v.confirmed=true;d.volunteerPoints+=5;d.volunteerLedger.push({delta:5,reason:'确认演示服务',at:now()})}
   else if(a==='points'||a==='game'){staff();if(!e||!c)fail('请先签到');e.entries.push({id:id(),memberId:q.memberId,delta:a==='game'?-q.cost:q.delta,reason:q.reason||q.item,at:now(),reversed:false})}
   else if(a==='reverse'){admin();let r=e.entries.find(x=>x.id===q.entryId);if(r)r.reversed=true}
-  else if(a==='report'){staff();if(!c)fail('请先签到');if(q.published&&!ctx.staff)fail('需管理员审核发布');c.report={scores:q.scores,comment:q.comment,advice:q.advice||'',published:!!q.published,eventId:e.id,title:e.title,date:e.date}}
+  else if(a==='save_report_templates'){admin();if(!e)fail('找不到活动');if(!Array.isArray(q.templates)||q.templates.length<2||q.templates.some(t=>!t.label||!t.body||String(t.body).length>1000))fail('请填写两套完整模板');e.reportTemplates=q.templates.map(t=>({id:String(t.id),label:String(t.label),body:String(t.body)}))}
+  else if(a==='report'){staff();if(!c)fail('请先签到');if(q.published&&!ctx.staff)fail('需管理员审核发布');c.report={scores:q.scores,comment:q.comment,advice:q.advice||'',published:!!q.published,eventId:e.id,title:e.title,date:e.date,...(q.templateText?{templateText:String(q.templateText),templateId:q.templateId}:c.report?.templateText?{templateText:c.report.templateText,templateId:c.report.templateId}:{}),...(q.polishMode?{polishMode:q.polishMode}:{})}}
   else if(a==='consent'){parent();if(!c||!family(d,token).children.some(x=>x.memberId===q.memberId))fail('没有该演示活动');c.consent=!!q.consent;c.captureRevoked=!q.consent}
   else if(a==='photo'){staff();if(!c)fail('未找到本场孩子');let i=id();d.photos[i]=q.data;c.photos.push({id:i,status:'pending'})}
   else if(a==='image'){const image=d.photos[q.photoId];if(!image)fail('暂无演示照片');if(ctx.staff||ctx.volunteer){const authorized=d.events.some(ev=>ev.roster.some(rr=>(rr.photos||[]).some(ph=>ph.id===q.photoId&&ph.status!=='rejected')));if(!authorized)fail('没有本场演示照片')}if(ctx.parent){const own=new Set(family(d,token).children.map(x=>x.memberId));const visible=d.events.some(ev=>ev.roster.some(rr=>own.has(rr.memberId)&&(rr.photos||[]).some(ph=>ph.id===q.photoId&&['approved','normal','select'].includes(ph.status))));if(!visible)fail('没有可查看的演示照片')}return {data:image}}
