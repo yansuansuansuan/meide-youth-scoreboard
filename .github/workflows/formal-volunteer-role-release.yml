@@ -1,0 +1,77 @@
+name: Deploy verified volunteer self-role and group capacity
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/formal-volunteer-role-release.yml']
+permissions:
+  contents: read
+concurrency:
+  group: formal-role-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      TCB_COMMAND: npx --no-install tcb
+      ORIGIN: https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com
+      SITE: https://wuhanmeide.com
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Build all existing formal pages before migration
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/formal
+          for part in member-admin volunteer; do
+            curl -fsSL --max-time 30 "$ORIGIN/domain-main-v2/$part/index.html?run=$GITHUB_RUN_ID" -o "/tmp/formal/$part.orig"
+            python3 cloudbase/member/patch-formal-role-v2.py "/tmp/formal/$part.orig" "/tmp/formal/$part.html"
+            grep -q MEIDE_FORMAL_SELF_ROLE_V2 "/tmp/formal/$part.html"
+          done
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Apply tested additive migration atomically; compare history and validate permissions
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,pathlib,sys
+          sys.path.insert(0,'cloudbase')
+          from run_migrations import execute,query_object,sql
+          p=pathlib.Path('cloudbase/release/volunteer-role-v2-candidate.sql');body=p.read_text();checksum=hashlib.sha256(body.encode()).hexdigest();version='20261228084500_volunteer_role_v2'
+          q="""SELECT jsonb_build_object('prior',to_regprocedure('public.member_work_before_batch_v1(text,jsonb)') IS NOT NULL,'role',to_regprocedure('public.member_work_before_role_v2(text,jsonb)') IS NOT NULL,'capacity',EXISTS(SELECT FROM pg_trigger WHERE tgname='mdx_lead_capacity_guard' AND NOT tgisinternal),'eligible',EXISTS(SELECT FROM information_schema.columns WHERE table_schema='public' AND table_name='mdx_staff' AND column_name='eligible_roles'),'tracking',to_regclass('public.cloudbase_schema_migrations') IS NOT NULL)"""
+          pre=query_object(q);assert pre['prior'] and pre['tracking'],pre
+          if pre['role'] or pre['capacity'] or pre['eligible']:
+           rec=query_object('SELECT jsonb_build_object(\'checksum\',checksum) FROM public.cloudbase_schema_migrations WHERE version='+sql(version));assert pre['role'] and pre['capacity'] and pre['eligible'] and rec and rec['checksum']==checksum
+          else:
+           guard="""CREATE TEMP TABLE mdx_role_preserve ON COMMIT DROP AS SELECT (SELECT md5(coalesce(string_agg(md5(to_jsonb(x)::text),'' ORDER BY x.event_id,x.uid),'')) FROM public.mdx_staff x) roles,(SELECT count(*) FROM public.mdx_attendance) records,(SELECT count(*) FROM public.mdx_photos) photos,(SELECT count(*) FROM public.mdx_book) entries;"""
+           verify="""DO $$ BEGIN IF EXISTS(SELECT FROM mdx_role_preserve p WHERE p.roles IS DISTINCT FROM (SELECT md5(coalesce(string_agg(md5((to_jsonb(x)-'eligible_roles')::text),'' ORDER BY x.event_id,x.uid),'')) FROM public.mdx_staff x) OR p.records<>(SELECT count(*) FROM public.mdx_attendance) OR p.photos<>(SELECT count(*) FROM public.mdx_photos) OR p.entries<>(SELECT count(*) FROM public.mdx_book)) THEN RAISE EXCEPTION 'Historical data changed'; END IF; END $$;"""
+           execute("BEGIN; SET TRANSACTION ISOLATION LEVEL REPEATABLE READ; SET LOCAL lock_timeout='5s'; "+guard+"\n"+body+"\n"+verify+"\nINSERT INTO public.cloudbase_schema_migrations(version,checksum) VALUES("+sql(version)+","+sql(checksum)+"); COMMIT;")
+          post=query_object(q);assert post['role'] and post['capacity'] and post['eligible']
+          perm=query_object("""SELECT jsonb_build_object('anon_exec',has_function_privilege('anon','public.member_work(text,jsonb)','EXECUTE'),'auth_exec',has_function_privilege('authenticated','public.member_work(text,jsonb)','EXECUTE'),'old_exec',has_function_privilege('authenticated','public.member_work_before_role_v2(text,jsonb)','EXECUTE'))""")
+          assert perm=={'anon_exec':False,'auth_exec':True,'old_exec':False},perm
+          print('PASS formal self-role migration; existing assignments and business history unchanged')
+          PY
+      - name: Publish pages and verify both exact and directory URLs
+        run: |
+          set -euo pipefail
+          for part in member-admin volunteer; do
+            target="domain-main-v2/$part/index.html"
+            file="/tmp/formal/$part.html"
+            timeout 80 npx --no-install tcb hosting deploy "$file" "$target" -e "$TCB_ENV_ID"
+            curl -fsSL --max-time 25 "$ORIGIN/$target?check=$GITHUB_RUN_ID" -o /tmp/formal/verified
+            cmp "$file" /tmp/formal/verified
+            timeout 60 npx --no-install tcb gateway cache purge "$SITE/v2/$part/index.html" "$SITE/v2/$part/" -d wuhanmeide.com -e "$TCB_ENV_ID" -t url -y -w --json || true
+            ok=0
+            for i in $(seq 1 6); do
+              if curl -fsSL --max-time 20 "$SITE/v2/$part/index.html" -o /tmp/formal/public && cmp -s "$file" /tmp/formal/public && curl -fsSL --max-time 20 "$SITE/v2/$part/" -o /tmp/formal/public && cmp -s "$file" /tmp/formal/public; then ok=1;break;fi
+              sleep 4
+            done
+            test "$ok" = 1
+          done
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$SITE/public-api/children?page=1&pageSize=1")" = 401
