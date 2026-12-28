@@ -1,0 +1,88 @@
+name: Publish family check-in feedback
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: [".github/workflows/family-checkin-feedback.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: meide-family-checkin-feedback
+  cancel-in-progress: false
+jobs:
+  scoped-patch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      SITE: https://wuhanmeide.com
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "20"
+      - name: Test authenticated family feedback logic
+        run: |
+          node --check cloudbase/member/checkin-feedback.js
+          node cloudbase/tests/checkin-feedback.cjs cloudbase/member/checkin-feedback.js
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Read current production and demo family portals and apply a narrow patch
+        run: |
+          set -euo pipefail
+          mkdir -p original patched
+          curl -fsS --retry 3 --max-time 25 "$SITE/v2/member/index.html?verify=$GITHUB_RUN_ID" -o original/live.html
+          curl -fsS --retry 3 --max-time 25 "$SITE/demo/member/start.html?verify=$GITHUB_RUN_ID" -o original/demo.html
+          python - <<'PY'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          patch=Path('cloudbase/member/checkin-feedback.js').read_text()
+          old="familyAction('会员码','code',()=>sheet('会员码',codeCard(c.memberCode),hint('仅向本场活动工作人员出示。')))"
+          new="familyAction('会员码','code',()=>openMemberCodeWithFeedback(c))"
+          for role in ('live','demo'):
+              p=Path('original')/(role+'.html')
+              s=p.read_text()
+              assert s.count(old)==1, f'Current {role} markup differs; no deployment'
+              assert s.count('function codeCard(code){')==1
+              assert 'async function loadPortal()' in s and 'function home()' in s and 'function sheet(t,' in s
+              assert 'meide-family-checkin-feedback-v1' not in s
+              if role=='live':
+                  assert 'const PORTAL = "family";' in s and 'const DEMO = false' in s
+              else:
+                  assert 'demo-' in s and '/demo/' in s
+              patched=s.replace(old,new,1).replace('function codeCard(code){',patch+'\nfunction codeCard(code){',1)
+              assert patched.replace(patch+'\n','',1).replace(new,old,1)==s
+              (Path('patched')/(role+'.html')).write_text(patched)
+          print('PASS: only the family QR callback and helper have changed')
+          PY
+      - name: Recheck both live originals before uploading
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 3 "$SITE/v2/member/index.html?preflight=$GITHUB_RUN_ID" -o /tmp/live-check
+          curl -fsS --retry 3 "$SITE/demo/member/start.html?preflight=$GITHUB_RUN_ID" -o /tmp/demo-check
+          cmp original/live.html /tmp/live-check
+          cmp original/demo.html /tmp/demo-check
+      - name: Deploy only the family QR feedback pages
+        run: |
+          set -euo pipefail
+          npx --no-install tcb hosting deploy patched/demo.html demo/member/start.html -e "$TCB_ENV_ID"
+          npx --no-install tcb hosting deploy patched/live.html domain-main-v2/member/index.html -e "$TCB_ENV_ID"
+      - name: Verify actual uncached pages and protect existing routes
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 15); do
+            curl -fsS --max-time 20 "$SITE/v2/member/index.html?verified=$GITHUB_RUN_ID-$i" -o /tmp/live-final || true
+            curl -fsS --max-time 20 "$SITE/demo/member/start.html?verified=$GITHUB_RUN_ID-$i" -o /tmp/demo-final || true
+            if cmp -s patched/live.html /tmp/live-final && cmp -s patched/demo.html /tmp/demo-final; then
+              for route in / /stars/ /demo/ai-start.html /demo/volunteer/start.html /v2/volunteer/ /v2/member-admin/; do
+                curl -fsS --max-time 20 "$SITE$route" -o /dev/null
+              done
+              test "$(curl -sS -o /dev/null -w '%{http_code}' "$SITE/public-api/children?page=1&pageSize=1")" = 401
+              echo "PASS: exact deployed family pages, existing routes and anonymous guard"
+              exit 0
+            fi
+            sleep 4
+          done
+          echo "Live byte verification did not pass"; exit 1
