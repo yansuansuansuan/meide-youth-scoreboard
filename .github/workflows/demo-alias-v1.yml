@@ -31,7 +31,7 @@ jobs:
             curl -fsSL --max-time 25 "$ORIGIN/$old?rev=$GITHUB_RUN_ID" -o "$key.old"
             echo "$sha  $key.old" | sha256sum -c -
             curl -fsSL --max-time 25 "$ORIGIN/$target?rev=$GITHUB_RUN_ID" -o "$key.target"
-            if [ "$key" = home ]; then grep -q 'portal-single-v3.js' "$key.target"; elif [ "$key" = staff-login ]; then grep -q 'staff-single.js' "$key.target"; else grep -q 'report_batch\|reportBatch\|growthExperiences' "$key.target"; fi
+            case "$key" in home) grep -q 'portal-single-v3.js' "$key.target";; staff-login) grep -q 'staff-single.js' "$key.target";; family) grep -q 'growthExperiences' "$key.target"; grep -q '请选择想了解的活动' "$key.target";; volunteer) grep -q 'incomingCheckin' "$key.target"; grep -q 'photoCenter' "$key.target";; staff) grep -q 'report_batch' "$key.target"; grep -q 'photoCenter' "$key.target";; esac
             python3 - "$key" "$target" <<'PY'
           import pathlib,sys,json
           key,target=sys.argv[1:]
