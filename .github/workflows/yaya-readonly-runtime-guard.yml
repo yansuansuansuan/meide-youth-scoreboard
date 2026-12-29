@@ -1,0 +1,82 @@
+name: Inspect YaYa runtime guard and request version (read-only)
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/yaya-readonly-runtime-guard.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      TZ: UTC
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - name: Existing approved service credential
+        run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json >/dev/null 2>&1
+      - name: Read selected function artifacts and exact invocation metadata
+        run: |
+          set -euo pipefail
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          cli="$PWD/node_modules/.bin/tcb"
+          fn=yaya-chat-api
+          mkdir -p "$work/latest" "$work/v1"
+          "$cli" fn detail "$fn" --json -e "$TCB_ENV_ID" > "$work/detail.json" 2>/dev/null
+          "$cli" fn code download "$fn" "$work/latest" -e "$TCB_ENV_ID" >/dev/null 2>&1
+          "$cli" fn code download "$fn" "$work/v1" --fn-version 1 -e "$TCB_ENV_ID" >/dev/null 2>&1 || echo 'Version 1 source unavailable'
+          # Exact known GET plus earlier 403 time windows; only grouped version/status, never request, response or message contents.
+          filter='function_name:"yaya-chat-api"'
+          stats=' | select qualifier,status_code,count(*) as n group by qualifier,status_code limit 12'
+          "$cli" logs search -q "$filter AND request_id:\"2be67077-a054-4f19-a912-3d9b4a5a5875\"$stats" -t '2026-12-29 01:16:30,2026-12-29 01:17:30' --json -e "$TCB_ENV_ID" > "$work/get.json" 2>/dev/null || echo 'Exact GET log unavailable'
+          "$cli" logs search -q "$filter$stats" -t '2026-12-28 09:51:20,2026-12-28 09:52:00' --json -e "$TCB_ENV_ID" > "$work/update403.json" 2>/dev/null || echo 'Date-update log unavailable'
+          "$cli" logs search -q "$filter$stats" -t '2026-12-28 09:55:44,2026-12-28 09:56:24' --json -e "$TCB_ENV_ID" > "$work/version403.json" 2>/dev/null || echo 'Immutable-version log unavailable'
+          python3 - "$work" <<'PY'
+          import json,pathlib,sys,re,hashlib,datetime
+          w=pathlib.Path(sys.argv[1]); old='2026-12-26T00:00:00+08:00'; new='2027-01-16T00:00:00+08:00'
+          safe_file=re.compile(r'^[A-Za-z0-9_.-]{1,80}$')
+          for label in ('latest','v1'):
+           root=w/label; print('PACKAGE',label)
+           files=[p for p in root.rglob('*.js') if p.is_file() and not p.is_symlink() and p.stat().st_size<=300000 and 'node_modules' not in p.parts]
+           matches=0
+           for p in files:
+            s=p.read_text(errors='replace')
+            if '演示已结束' not in s:continue
+            matches+=1;i=s.index('演示已结束'); guard=s[max(0,i-800):i+200]
+            print('guard-file',p.name if safe_file.fullmatch(p.name) else '<nonstandard>', 'guard-count',s.count('演示已结束'),'date-old/new',s.count(old),s.count(new))
+            print('date-only-source-match',hashlib.sha256(s.replace(new,old,1).encode()).hexdigest()=='f55573bc73d43985783151482582d4eb369d57f6d1369f0ed453fbfa6ad9d25d')
+            print('guard structural signs',{'Date.now':bool(re.search(r'Date\.now\s*\(',guard)),'Date.parse':bool(re.search(r'Date\.parse\s*\(',guard)),'new Date':bool(re.search(r'new\s+Date\s*\(',guard)),'old/new date nearby':[old in guard,new in guard],'operators':sorted(set(re.findall(r'>=|<=|===|!==|>|<',guard)))})
+            for d in (old,new):
+             secs=int(datetime.datetime.fromisoformat(d).timestamp());print('expiry-epoch-literal',d,'seconds/ms',str(secs) in s,str(secs*1000) in s)
+           print('guard-file-count',matches)
+           # Bootstrap only extracts allowlisted script basename and never prints command/env values.
+           for boot in root.rglob('scf_bootstrap'):
+            if not boot.is_file() or boot.is_symlink() or boot.stat().st_size>16384:continue
+            b=boot.read_text(errors='replace'); names=sorted(set(re.findall(r'\b([A-Za-z0-9_.-]{1,70}\.js)\b',b)))
+            print('bootstrap-js-basename',names if len(names)<=8 else '<multiple>','references-index',bool(re.search(r'\bindex\.js\b',b)))
+          def walk(x):
+           if isinstance(x,dict):
+            yield x
+            for v in x.values():yield from walk(v)
+           elif isinstance(x,list):
+            for v in x:yield from walk(v)
+          for k in walk(json.loads((w/'detail.json').read_text())):
+           for key,v in k.items():
+            if key.lower() in ('handler','runtime','functiontype') and isinstance(v,str) and re.fullmatch(r'[A-Za-z0-9_.-]{1,80}',v):print('function-config',key,v)
+          for label in ('get','update403','version403'):
+           print('CALL',label)
+           try:d=json.loads((w/(label+'.json')).read_text())
+           except Exception:print('no parsed metadata');continue
+           count=0
+           for item in walk(d):
+            fields={str(k).lower():v for k,v in item.items()};q=fields.get('qualifier',fields.get('version'));st=fields.get('status_code',fields.get('statuscode'));n=fields.get('n')
+            if isinstance(q,str) and re.fullmatch(r'\$(?:LATEST|DEFAULT)|[0-9]{1,5}',q) and str(st).isdigit() and 100<=int(st)<=599 and str(n).isdigit():print('version',q,'platform-status',int(st),'count',int(n));count+=1
+           if not count: print('no recognized grouped metadata; do not infer version')
+          PY
