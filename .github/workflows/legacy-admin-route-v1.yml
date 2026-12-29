@@ -1,0 +1,98 @@
+name: Restore legacy points management link without changing either ledger
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/legacy-admin-route-v1.yml']
+permissions:
+  contents: read
+concurrency:
+  group: meide-legacy-admin-compat
+  cancel-in-progress: false
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      ORIGIN: https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com
+      SITE: https://wuhanmeide.com
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Verify surviving authenticated legacy portal and repair demo staff self-link
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/meide-legacy
+          cd /tmp/meide-legacy
+          for spec in 'index.html f80dc9a5de45eda2174f18ffb9936ae6d36c68c87c4306f8813becd8bacd9442' 'app.js c6b6c376122cf49954c42f4a8e736f67223891c4724afcdda678ef9cc0c6cfe1' 'style.css 2d17fa12194a4f5643b90a92bd38f8f8321a07018fe49736d9263e6f1a32d738' 'config.js 3b407eff96018f4965e8ab389ba011b6b8bbf747a944ad720e6874c603a069b9'; do
+            read -r f sha <<< "$spec"
+            curl -fsSL --max-time 25 "$ORIGIN/admin/$f?rev=$GITHUB_RUN_ID" -o "$f"
+            echo "$sha  $f" | sha256sum -c -
+          done
+          grep -q 'if (!token) { show("screen-login"); return; }' app.js
+          grep -q 'const isAdmin = me.role === "admin"' app.js
+          grep -q 'Authorization' app.js
+          grep -q 'id="screen-main" class="screen" hidden' index.html
+          grep -q 'const PUBLISHABLE_KEY' config.js
+          node --check app.js
+          node --check config.js
+          curl -fsSL --max-time 25 "$ORIGIN/demo/member-admin/start.html?rev=$GITHUB_RUN_ID" -o demo-staff.orig.html
+          echo '7b4c175362e37d465f091d344646ce2f019a875b4fa0b97de6e1b1d610236551  demo-staff.orig.html' | sha256sum -c -
+          python3 - <<'PY'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          f=Path('index.html')
+          old=f.read_text()
+          assert old.count('</header>')==1
+          banner='<aside style="max-width:680px;margin:12px auto;padding:12px 16px;border:1px solid #e0b86b;background:#fff8e6;color:#634622;border-radius:8px;line-height:1.5"><strong>历史积分管理</strong> · 仅维护原积分榜数据；已登记家庭的活动和社会实践积分请使用新版 <a href="/v2/member-admin/">工作人员系统</a>。两套记录不自动合并。</aside>'
+          new=old.replace('</header>','</header>'+banner)
+          assert new.replace(banner,'')==old
+          f.write_text(new)
+          p=Path('demo-staff.orig.html')
+          s=p.read_text();a="Object.assign(node('a','','原积分管理 ›'),{href:'/demo/member-admin/start.html'})"
+          b="button('活动积分管理 ›',async()=>{data=await work('dashboard');tab='events';return workspace()},'sub')"
+          assert s.count(a)==1
+          out=s.replace(a,b);assert out.replace(b,a)==s
+          Path('demo-staff.html').write_text(out)
+          class Parser(HTMLParser):
+           def __init__(self):super().__init__();self.script=False;self.parts=[];self.cur=[]
+           def handle_starttag(self,t,a):
+            if t=='script' and not dict(a).get('src'):self.script=True;self.cur=[]
+           def handle_endtag(self,t):
+            if t=='script' and self.script:self.parts.append(''.join(self.cur));self.script=False
+           def handle_data(self,x):
+            if self.script:self.cur.append(x)
+          q=Parser();q.feed(out)
+          scripts=[v for v in q.parts if 'async function workspace()' in v]
+          assert len(scripts)==1
+          Path('demo-staff.js').write_text(scripts[0])
+          PY
+          node --check demo-staff.js
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$SITE/public-api/children?page=1&pageSize=1")" = 401
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Publish identical legacy assets under current domain; no SQL or live data writes
+        run: |
+          set -euo pipefail
+          deploy(){
+            local f=/tmp/meide-legacy/$1 target=$2;shift 2
+            timeout 90 npx --no-install tcb hosting deploy "$f" "$target" -e "$TCB_ENV_ID"
+            curl -fsSL --max-time 25 "$ORIGIN/$target?check=$GITHUB_RUN_ID" -o /tmp/meide-legacy/verify
+            cmp "$f" /tmp/meide-legacy/verify
+            local routes=();for route in "$@"; do routes+=("$SITE$route");done
+            timeout 60 npx --no-install tcb gateway cache purge "${routes[@]}" -d wuhanmeide.com -e "$TCB_ENV_ID" -t url -y -w --json || true
+            for i in $(seq 1 8); do
+              ok=1;for url in "${routes[@]}";do curl -fsSL --max-time 20 "$url" -o /tmp/meide-legacy/public && cmp -s "$f" /tmp/meide-legacy/public || ok=0;done
+              if [ "$ok" = 1 ];then echo "PASS public $target";return;fi
+              sleep 4
+            done
+            return 1
+          }
+          deploy app.js domain-main-v2/admin/app.js /admin/app.js /v2/admin/app.js
+          deploy style.css domain-main-v2/admin/style.css /admin/style.css /v2/admin/style.css
+          deploy config.js domain-main-v2/admin/config.js /admin/config.js /v2/admin/config.js
+          deploy index.html domain-main-v2/admin/index.html /admin/ /admin/index.html /v2/admin/
+          deploy demo-staff.html demo/member-admin/start.html /demo/member-admin/start.html
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$SITE/public-api/children?page=1&pageSize=1")" = 401
