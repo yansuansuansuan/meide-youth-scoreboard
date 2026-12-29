@@ -92,7 +92,9 @@ api.write_text(s)
 s=vol.read_text();assert 'MEIDE_DEMO_VOLUNTEER_LOGIN_V1' not in s and '../demo-api-single-v3.js' in s
 needle="  app.replaceChildren(box('login enter',box('welcome',img,title(joining?'注册家庭':info[0]),hint(joining?'一个家庭账号，可以关联多个孩子。':info[1])),panel(h(useSms?'手机号登录 / 注册':portals[PORTAL][0]+'登录'),useSms?phoneRegistration():f,registerLink,nav)));"
 repl="  // MEIDE_DEMO_VOLUNTEER_LOGIN_V1\n  const volunteerRegister=PORTAL==='volunteer'?Object.assign(node('a','family-register-link','新志愿者注册 / 审核'),{href:'/demo/volunteer/register.html'}):null;\n"+needle.replace('registerLink,nav','registerLink,volunteerRegister,nav')
-vol.write_text(once(s,needle,repl))
+s=once(s,needle,repl)
+s=once(s,"async function request(path,params,signin=false){return window.MeideDemo.request(path,params,signin,token);}","async function request(path,params,signin=false){try{return await window.MeideDemo.request(path,params,signin,token)}catch(e){const m=String(e?.message||'');if(PORTAL==='volunteer'&&signin&&/^(资料已提交，等待工作人员审核|审核未通过|演示志愿者用户名或密码不正确)/.test(m))throw new UserError(m);throw e}}")
+vol.write_text(s)
 
 s=staff.read_text();assert 'MEIDE_DEMO_VOLUNTEER_REVIEW_V1' not in s and '../demo-api-single-v3.js' in s
 review=r''' // MEIDE_DEMO_VOLUNTEER_REVIEW_V1
