@@ -1,0 +1,96 @@
+name: Demo-only volunteer self-enrollment and approval release
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/volunteer-demo-reg-v1.yml']
+permissions:
+  contents: read
+concurrency:
+  group: meide-demo-volunteer-registration-v1
+  cancel-in-progress: false
+jobs:
+  verified-demo-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      ORIGIN: https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com
+      SITE: https://wuhanmeide.com
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Download current deployed demo only; keep exact pre-release source for rollback
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/demo-volunteer-reg/base/demo/{member-admin,volunteer,member} /tmp/demo-volunteer-reg/test/demo/{member-admin,volunteer,member}
+          for p in demo-api-single-v3.js member-admin/start.html volunteer/start.html member/start.html config.js; do
+            curl -fsSL --retry 2 --max-time 30 "$ORIGIN/demo/$p?source=$GITHUB_RUN_ID" -o "/tmp/demo-volunteer-reg/base/demo/$p"
+          done
+          cp -a /tmp/demo-volunteer-reg/base/demo/. /tmp/demo-volunteer-reg/test/demo/
+          python3 cloudbase/member/patch-volunteer-reg-v1.py /tmp/demo-volunteer-reg/test/demo
+          node --check /tmp/demo-volunteer-reg/test/demo/demo-api-single-v3.js
+          python3 - <<'PY'
+          import pathlib,re,subprocess
+          d=pathlib.Path('/tmp/demo-volunteer-reg/test/demo')
+          for p in ('volunteer/start.html','member-admin/start.html','volunteer/register.html'):
+           s=(d/p).read_text(); assert '正式数据库' in s or '../demo-api-single-v3.js' in s
+           for body in re.findall(r'<script(?:\s[^>]*)?>(.*?)</script>',s,re.S):
+            if body.strip():subprocess.run(['node','--check','-'],input=body,text=True,check=True,capture_output=True)
+          print('PASS all demo inline scripts syntax')
+          PY
+          node cloudbase/tests/volunteer-reg-v1-api.cjs /tmp/demo-volunteer-reg/test/demo/demo-api-single-v3.js
+          node cloudbase/tests/member-photo-classification-demo.cjs /tmp/demo-volunteer-reg/test/demo/demo-api-single-v3.js
+          node cloudbase/tests/member-temp-photo-demo.cjs /tmp/demo-volunteer-reg/test/demo/demo-api-single-v3.js
+      - name: Real Chromium tests in independent browser profiles, before any release
+        run: |
+          set -euo pipefail
+          npm install --no-save --no-package-lock playwright @cloudbase/cli@3.10.0
+          npx --no-install playwright install chromium
+          node cloudbase/tests/volunteer-reg-v1-browser.cjs /tmp/demo-volunteer-reg/test/demo
+          node cloudbase/tests/member-photo-classification-browser.cjs /tmp/demo-volunteer-reg/test
+      - name: Authenticate existing hosting tenant only after all tests pass
+        run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json >/dev/null 2>&1
+      - name: Publish only four demo static files, verify bytes and preserve prior formal routes
+        run: |
+          set -euo pipefail
+          d=/tmp/demo-volunteer-reg; cli="$PWD/node_modules/.bin/tcb"
+          # Guard scope: never deploy any formal data, endpoint or configuration.
+          paths=(volunteer/register.html demo-api-single-v3.js volunteer/start.html member-admin/start.html)
+          for p in demo-api-single-v3.js volunteer/start.html member-admin/start.html; do
+            curl -fsSL --max-time 30 "$ORIGIN/demo/$p?preflight=$GITHUB_RUN_ID" -o "$d/current"
+            cmp "$d/base/demo/$p" "$d/current" || { echo 'Concurrent demo changes detected; no deploy'; exit 1; }
+          done
+          test "$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "$SITE/demo/volunteer/register.html")" = 404
+          for p in member/ volunteer/ member-admin/; do curl -fsSL --max-time 25 "$SITE/v2/$p?before=$GITHUB_RUN_ID" | sha256sum | cut -d' ' -f1 >> "$d/formal.before"; done
+          donefiles=()
+          rollback(){
+            local p; echo 'Release verification failed; restoring only demo files already touched'
+            for p in "${donefiles[@]}"; do
+              if [ "$p" = volunteer/register.html ]; then
+                # This file was proven absent before the release. Disable the orphaned entry if rollback is required.
+                printf '%s' '<!doctype html><meta charset="utf-8"><script>location.replace("/demo/volunteer/start.html"+location.search+location.hash)</script><a href="/demo/volunteer/start.html">志愿者登录</a>' > "$d/reverted-register.html"
+                "$cli" hosting deploy "$d/reverted-register.html" "demo/$p" -e "$TCB_ENV_ID" >/dev/null 2>&1 || true
+              else "$cli" hosting deploy "$d/base/demo/$p" "demo/$p" -e "$TCB_ENV_ID" >/dev/null 2>&1 || true; fi
+              "$cli" gateway cache purge "$SITE/demo/$p" -d wuhanmeide.com -e "$TCB_ENV_ID" -t url -y -w --json >/dev/null 2>&1 || true
+            done
+          }
+          trap rollback ERR
+          for p in "${paths[@]}"; do
+            case "$p" in volunteer/register.html|demo-api-single-v3.js|volunteer/start.html|member-admin/start.html) ;; *) exit 1;; esac
+            donefiles+=("$p")
+            timeout 85 "$cli" hosting deploy "$d/test/demo/$p" "demo/$p" -e "$TCB_ENV_ID" >/dev/null
+            curl -fsSL --max-time 25 "$ORIGIN/demo/$p?after=$GITHUB_RUN_ID" -o "$d/current"; cmp "$d/test/demo/$p" "$d/current"
+            timeout 60 "$cli" gateway cache purge "$SITE/demo/$p" -d wuhanmeide.com -e "$TCB_ENV_ID" -t url -y -w --json >/dev/null 2>&1 || true
+            ok=0;for n in $(seq 1 6); do
+              if curl -fsSL --max-time 20 "$SITE/demo/$p" -o "$d/current" && cmp -s "$d/test/demo/$p" "$d/current"; then ok=1;break; fi;sleep 4
+            done; test "$ok" = 1; echo "Verified /demo/$p"
+          done
+          for p in member/ volunteer/ member-admin/; do curl -fsSL --max-time 25 "$SITE/v2/$p?after=$GITHUB_RUN_ID" | sha256sum | cut -d' ' -f1 >> "$d/formal.after"; done
+          cmp "$d/formal.before" "$d/formal.after"
+          trap - ERR
+          echo 'PASS: demo-only four static files verified byte-for-byte; three formal role pages unchanged. No database, auth, paid model or SMS operation.'
