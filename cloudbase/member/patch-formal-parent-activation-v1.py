@@ -7,7 +7,8 @@ def once(old,new):
  assert s.count(old)==1, (old[:90],s.count(old))
  s=s.replace(old,new,1)
 assert 'MEIDE_FORMAL_PARENT_ACTIVATION_V1' not in s
-assert 'const PORTAL_BASE = "/v2";' in s and 'MEIDE' in s
+import re
+assert re.search(r'const\s+PORTAL_BASE\s*=\s*["\']/v2["\']',s) and all(x in s for x in ('member_context','member_save_own','verifyAndContinue','regToken')), 'formal portal and auth anchor not recognized'
 once('  let regToken = "", regChallenge = null, regNextSendAt = 0;', '  let regToken = "", regChallenge = null, regNextSendAt = 0, regRevision = 0, regFromLogin = false;')
 once('      if (!rolesOf(ctx).length) throw new Error("此账号尚未开通对应入口权限，请联系管理员核实。");', '''      if (!rolesOf(ctx).length) {
         $("mPass").value="";
