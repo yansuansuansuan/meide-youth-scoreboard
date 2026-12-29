@@ -1,0 +1,334 @@
+name: Restore required family intake in live and demo
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/restore-family-intake-v1.yml']
+permissions:
+  contents: read
+concurrency:
+  group: meide-required-family-intake
+  cancel-in-progress: false
+jobs:
+  verify-and-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      ORIGIN: https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com
+      SITE: https://wuhanmeide.com
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Fetch exact deployed sources and isolated demo test resources
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/meide-intake
+          cd /tmp/meide-intake
+          curl -fsSL --max-time 30 "$ORIGIN/domain-main-v2/portal-parent-20261225.js?run=$GITHUB_RUN_ID" -o "live.orig.js"
+          echo "d007961a94c747cd9b96718237872b2fe5c6af2442af3ba7c9d54db6bae2919c  live.orig.js" | sha256sum -c -
+          curl -fsSL --max-time 30 "$ORIGIN/demo/portal-single-v3.js?run=$GITHUB_RUN_ID" -o "demo.orig.js"
+          echo "535353ede4732ff66850090e97166ad53846498d8256d12720f57ca75b267673  demo.orig.js" | sha256sum -c -
+          curl -fsSL --max-time 30 "$ORIGIN/domain-main-v2/member/index.html?run=$GITHUB_RUN_ID" -o "live-family.orig.html"
+          echo "d2c765d7b35505ae9a65686fbc971314d4fd71e2293391f4d4b131630b5c80f5  live-family.orig.html" | sha256sum -c -
+          curl -fsSL --max-time 30 "$ORIGIN/demo/member/start.html?run=$GITHUB_RUN_ID" -o "demo-family.orig.html"
+          echo "cd0ffcebad7af667c04f54f790459e9ca7948220a783dd40825eb9ff6e4eec78  demo-family.orig.html" | sha256sum -c -
+          curl -fsSL --max-time 30 "$ORIGIN/demo/ai-start.html?run=$GITHUB_RUN_ID" -o "demo.html"
+          curl -fsSL --max-time 30 "$ORIGIN/demo/portal.css?run=$GITHUB_RUN_ID" -o "demo.css"
+          curl -fsSL --max-time 30 "$ORIGIN/demo/config.js?run=$GITHUB_RUN_ID" -o "demo-config.js"
+          curl -fsSL --max-time 30 "$ORIGIN/demo/demo-api-single-v3.js?run=$GITHUB_RUN_ID" -o "demo-api.orig.js"
+          curl -fsSL --max-time 30 "$ORIGIN/demo/yaya-login-v16.js?run=$GITHUB_RUN_ID" -o "demo-login.js"
+      - name: Apply guarded intake-only patches
+        run: |
+          set -euo pipefail
+          cd /tmp/meide-intake
+          cat > restore_registration.py <<'PY_SCRIPT_registration'
+          from pathlib import Path
+          import sys
+          p=Path(sys.argv[1]); s=p.read_text()
+          def rep(old,new):
+           global s
+           assert s.count(old)==1, (p,old[:80],s.count(old))
+           s=s.replace(old,new)
+          rep('const sources = ["微信公众号/朋友圈", "学校或老师推荐", "社区活动", "商场/线下公益活动", "亲友推荐", "其他"];', '''const sources = {wechat:"微信公众号/朋友圈",school:"学校或老师推荐",community:"社区活动",mall:"商场/线下公益活动",friend:"亲友推荐",social:"小红书/抖音等平台",other:"其他",skip:"暂不透露"};
+            const regServices = {social:"社会实践活动",family:"家庭教育活动",volunteer:"亲子志愿服务",none:"暂时没有需求"};
+            const regTopics = {communication:"亲子沟通与家庭教育",emotion:"情绪管理与心理健康科普",peer:"同伴交往与社会适应",learning:"学习习惯与成长规划",none:"暂时没有需求"};
+            const regFormats = {article:"公益科普资料",workshop:"家长课堂或公益讲座",private:"自行预约一对一咨询",none:"暂不需要"};
+            const regChildFields = [];
+            function regChoice(label, opts) {
+              const input = el("select", {required:true, "aria-label":label});
+              input.append(el("option", {value:"",disabled:true,selected:true}, "请选择"));
+              for (const [value, title] of Object.entries(opts)) input.append(el("option", {value}, title));
+              return {input,wrap:el("div","field",el("label","",label),input)};
+            }
+            function regAddChild() {
+              const name=mkField("孩子姓名","text",{placeholder:"请输入孩子姓名",maxLength:40,required:true});
+              const birth=mkField("出生日期","date",{required:true});
+              const grade=mkSelect("当前年级",grades);
+              const school=mkField("就读学校","text",{placeholder:"尚未上学请填「未入学」",maxLength:100,required:true});
+              school.input.value="未入学";
+              birth.input.addEventListener("change",()=>{const g=gradeFromBirth(birth.input.value);if(g)grade.input.value=g;});
+              regChildFields.push({name,birth,grade,school});
+            }
+            function regRenderChildren() {
+              const group=el("div",{style:"display:grid;gap:16px"});
+              regChildFields.forEach((child,i)=>{
+                const remove=el("button","linkbtn",{type:"button"},"移除");
+                remove.onclick=()=>{regChildFields.splice(i,1);setRegMsg("");renderRegStage();};
+                const title=el("div",{style:"display:flex;align-items:center;justify-content:space-between;gap:12px"},el("strong","","孩子 "+(i+1)),regChildFields.length>1?remove:null);
+                group.append(el("section",{style:"display:grid;gap:10px;min-width:0;padding:12px;border:1px solid #dce6df;border-radius:12px"},title,child.name.wrap,el("div","two",child.birth.wrap,child.grade.wrap),child.school.wrap));
+              });
+              const add=el("button","btn-outline",{type:"button"},"＋ 添加一位孩子");
+              add.disabled=regChildFields.length>=10;
+              add.onclick=()=>{regAddChild();setRegMsg("");renderRegStage();};
+              group.append(add);
+              return group;
+            }
+            function regValidateChildren() {
+              if(!fields.parentName.input.value.trim()) return "请填写家长真实姓名。";
+              if(!fields.source.input.value) return "请选择了解到我们的渠道。";
+              if(!regChildFields.length) return "请至少填写一位孩子。";
+              const day=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+              for(const [i,c] of regChildFields.entries()){
+                const prefix="孩子 "+(i+1)+"：";
+                if(!c.name.input.value.trim())return prefix+"请填写姓名。";
+                const birth=c.birth.input.value,d=new Date(birth+"T00:00:00Z");
+                if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(birth)||birth>day||!Number.isFinite(d.valueOf())||d.toISOString().slice(0,10)!==birth)return prefix+"请填写有效出生日期。";
+                const age=Number(day.slice(0,4))-Number(birth.slice(0,4))-(day.slice(5)<birth.slice(5)?1:0);
+                if(age<0||age>25)return prefix+"请确认出生日期。";
+                if(!c.grade.input.value)return prefix+"请选择当前年级。";
+                if(!c.school.input.value.trim())return prefix+"请填写就读学校，未入学可填「未入学」。";
+              }
+              return "";
+            }
+            function regChildrenPayload() {
+              const day=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+              return regChildFields.map(c=>{const birthday=c.birth.input.value;
+                const age=Number(day.slice(0,4))-Number(birthday.slice(0,4))-(day.slice(5)<birthday.slice(5)?1:0);
+                const ageBand=age<=3?"0-3":age<=6?"4-6":age<=9?"7-9":age<=12?"10-12":age<=15?"13-15":age<=18?"16-18":"18+";
+                return {name:c.name.input.value.trim(),birthday,age,ageBand,school:c.school.input.value.trim(),grade:c.grade.input.value};});
+            }
+            function regBuildNeeds() {
+              const choices = Object.entries(regServices).map(([value,label])=>({value,input:el("input",{type:"checkbox",value,"aria-label":label,style:"width:18px;height:18px;min-height:0;flex:0 0 18px;margin:0;accent-color:#397158"})}));
+              choices.forEach(c=>c.input.onchange=()=>{if(c.input.checked)choices.forEach(other=>{if(other!==c&&(c.value==="none"||other.value==="none"))other.input.checked=false;});});
+              fields.interests=choices;
+              fields.contactOk=regChoice("是否愿意就心理咨询服务接受联系？",{yes:"愿意，由工作人员联系我",no:"不需要"});
+              fields.supportTopic=regChoice("希望了解的主题",regTopics);
+              fields.supportFormat=regChoice("偏好的服务方式",regFormats);
+              fields.needGroup=el("fieldset",{style:"margin:0;padding:12px;border:1px solid #dce6df;border-radius:12px;min-width:0;display:grid;gap:10px"},el("legend","","想了解的活动（可多选）"),...choices.map(c=>el("label",{style:"display:flex;gap:8px;align-items:center;font-weight:400;cursor:pointer"},c.input,regServices[c.value])));
+              fields.guardianConfirm=el("input",{type:"checkbox",required:true,"aria-label":"确认我是孩子的监护人并同意建档资料使用",style:"width:18px;height:18px;min-height:0;flex:0 0 18px;margin:0;accent-color:#397158"});
+              fields.guardianNote=el("div",{style:"display:grid;gap:8px;font-size:13px;line-height:1.6"},el("p","hint","资料仅用于家庭建档、活动核验、成长记录与您选择的服务；姓名、联系方式及孩子资料仅本人和授权工作人员按职责查看。"),el("label",{style:"display:flex;gap:8px;align-items:flex-start"},fields.guardianConfirm,"我是孩子的监护人，已阅读并同意以上资料使用说明。"));
+            }
+            function regValidateNeeds(){
+              if(!fields.interests.some(c=>c.input.checked))return "请选择想了解的活动；暂无需求可选「暂时没有需求」。";
+              if(!fields.contactOk.input.value)return "请选择是否愿意由工作人员联系。";
+              if(!fields.supportTopic.input.value)return "请选择希望了解的主题。";
+              if(!fields.supportFormat.input.value)return "请选择偏好的服务方式。";
+              if(!fields.guardianConfirm.checked)return "请由孩子监护人确认资料使用说明。";
+              return "";
+            }''')
+          rep('"高一", "高二", "高三", "其他"];','"高一", "高二", "高三", "中职/技校", "大学及以上", "毕业/待确认", "其他"];')
+          rep('[0, 1].map(i => el("span", i <= regStep ? "on" : ""))','[0, 1, 2].map(i => el("span", i <= regStep ? "on" : ""))')
+          start=s.index('    stage.append(el("h3", "", "完善孩子信息"),')
+          end=s.index('\n  async function sendSmsCode()',start)
+          suffix='    resetAuthScroll();\n' if 'resetAuthScroll();' in s[start:end] else ''
+          s=s[:start]+'''    const prev = el("button", "btn-outline", "上一步"), next = el("button", "btn-primary", regStep===1 ? "下一步 · 服务需求" : "完成注册");
+              prev.type = "button"; next.type = "button";
+              if(regStep===1){
+                stage.append(el("h3", "", "完善家长与孩子信息"), el("p","hint","第 2 步 / 共 3 步"),fields.parentName.wrap, fields.source.wrap,regRenderChildren());
+                prev.onclick = () => { setRegMsg(""); regStep = 0; renderRegStage(); };
+                next.onclick = () => {const err=regValidateChildren();if(err)return setRegMsg(err);setRegMsg("");regStep=2;renderRegStage();};
+              } else {
+                stage.append(el("h3","","家庭教育服务需求"),el("p","hint","第 3 步 / 共 3 步 · 请完成以下选择，暂无需求可选择对应选项。"),fields.needGroup,fields.contactOk.wrap,fields.supportTopic.wrap,fields.supportFormat.wrap,fields.guardianNote);
+                prev.onclick = () => {setRegMsg("");regStep=1;renderRegStage();};
+                next.onclick = submitChildProfile;
+              }
+              nav.append(prev,next);
+              box.replaceChildren(steps,stage,nav);
+          '''+suffix+'  }'+s[end:]
+          start=s.index('    if (!fields.parentName.input.value.trim()) return setRegMsg("请填写家长真实姓名。");',s.index('  async function submitChildProfile()'))
+          end=s.index('    setRegMsg(""); busy = true;',start)
+          s=s[:start]+'''    const validation=regValidateChildren()||regValidateNeeds();
+              if(validation)return setRegMsg(validation);
+          '''+s[end:]
+          start=s.index('      const birthday = fields.childBirth.input.value;',s.index('  async function submitChildProfile()'))
+          end=s.index('        p_revision: 0',start)
+          s=s[:start]+'''      await rpc("member_save_own", {
+                  p_parent_name: fields.parentName.input.value.trim(),
+                  p_parent_contact: fields.phone.input.value.trim(),
+                  p_source: fields.source.input.value,
+                  p_interests: fields.interests.filter(c=>c.input.checked&&c.value!=="none").map(c=>c.value),
+                  p_psychology_interest: fields.contactOk.input.value==="yes",
+                  p_support_topic: fields.supportTopic.input.value,
+                  p_support_format: fields.supportFormat.input.value,
+                  p_children: regChildrenPayload(),
+          '''+s[end:]
+          start=s.index('    fields.source = mkSelect("您从哪里了解到我们？", sources);')
+          end=s.index('    regStep = 0;',start)
+          s=s[:start]+'''    fields.source = regChoice("您从哪里了解到我们？", sources);
+              regChildFields.length=0;regAddChild();regBuildNeeds();
+          '''+s[end:]
+          Path(sys.argv[2]).write_text(s)
+          PY_SCRIPT_registration
+          cat > restore_family.py <<'PY_SCRIPT_family'
+          from pathlib import Path
+          import sys
+          p=Path(sys.argv[1]);s=p.read_text()
+          def rep(old,new):
+           global s
+           assert s.count(old)==1,(old[:120],s.count(old))
+           s=s.replace(old,new)
+          rep("const choices=Object.entries(services).map(([key,label])=>check(label,input('checkbox',false,{value:key})));",'''const noInterest=input('checkbox',false,{value:'none'});
+            const serviceInputs=Object.entries(services).map(([key,label])=>({label,input:input('checkbox',false,{value:key})}));
+            noInterest.onchange=()=>{if(noInterest.checked)serviceInputs.forEach(c=>c.input.checked=false)};
+            serviceInputs.forEach(c=>c.input.onchange=()=>{if(c.input.checked)noInterest.checked=false});
+            const choices=[...serviceInputs.map(c=>check(c.label,c.input)),check('暂时没有需求',noInterest)];''')
+          rep("  function skip(){for(const n of needs.querySelectorAll('input'))n.checked=false;for(const n of needs.querySelectorAll('select'))n.value=''}\n","")
+          rep("需要时再选。不填也可以正常建档和参加活动。","请选择每项服务需求；暂时没有需求可以明确选择相应选项。")
+          rep("      newFamily&&i===2?button('跳过选填',()=>{skip();consent.focus();notice('已清空选填项，请确认资料使用说明。',true)},'link'):'',\n","")
+          rep("    if(newFamily&&!consent.reportValidity())return;",'''    if(newFamily){
+                if(!noInterest.checked&&!serviceInputs.some(c=>c.input.checked))throw new UserError('请选择想了解的活动；暂无需求请选择暂时没有需求。');
+                if(!contactOk.value)throw new UserError('请选择是否愿意接受工作人员联系。');
+                if(!topic.value)throw new UserError('请选择希望了解的主题。');
+                if(!format.value)throw new UserError('请选择偏好的服务方式。');
+                if(!consent.reportValidity())return;
+              }''')
+          rep("p_interests:[...needs.querySelectorAll('input:checked')].map(n=>n.value),","p_interests:serviceInputs.filter(c=>c.input.checked).map(c=>c.input.value),")
+          Path(sys.argv[2]).write_text(s)
+          PY_SCRIPT_family
+          cat > verify_embedded.py <<'PY_SCRIPT_embedded'
+          from pathlib import Path
+          from html.parser import HTMLParser
+          class Parser(HTMLParser):
+           def __init__(self):super().__init__();self.script=False;self.parts=[];self.cur=[]
+           def handle_starttag(self,t,a):
+            if t=='script' and not dict(a).get('src'):self.script=True;self.cur=[]
+           def handle_endtag(self,t):
+            if t=='script' and self.script:self.parts.append(''.join(self.cur));self.script=False
+           def handle_data(self,x):
+            if self.script:self.cur.append(x)
+          for name in ['live-family','demo-family']:
+           p=Parser();p.feed(Path(name+'.html').read_text())
+           text=[t for t in p.parts if 'function editor(newFamily)' in t]
+           assert len(text)==1
+           Path(name+'-embed.js').write_text(text[0])
+          PY_SCRIPT_embedded
+          cat > test_registration.py <<'PY_SCRIPT_registration'
+          from playwright.sync_api import sync_playwright
+          from pathlib import Path
+          from urllib.parse import urlparse
+          import json,shutil
+          p=Path(__file__).parent
+          files={'/demo/ai-start.html':'demo.html','/demo/portal.css':'demo.css','/demo/config.js':'demo-config.js','/demo/demo-api-single-v3.js':'demo-api.orig.js','/demo/portal-single-v3.js':'demo.js','/demo/yaya-login-v16.js':'demo-login.js'}
+          def dispatch(route):
+           u=urlparse(route.request.url)
+           f=files.get(u.path)
+           if f:
+            mime='text/javascript' if f.endswith('.js') else 'text/css' if f.endswith('.css') else 'text/html'
+            route.fulfill(status=200,content_type=mime,body=(p/f).read_text())
+           elif u.path.endswith('start.html'):
+            route.fulfill(status=200,content_type='text/html',body='<h1>测试家庭档案</h1>')
+           elif u.path.endswith('.js'):route.fulfill(status=200,content_type='text/javascript',body='')
+           else:route.fulfill(status=200,body='')
+          def check(q,msg): 
+           if not q:raise AssertionError(msg)
+          with sync_playwright() as pw:
+           browser=pw.chromium.launch(executable_path=shutil.which('google-chrome') or shutil.which('chromium'),headless=True,args=['--no-sandbox'])
+           for width in [320,390,1440]:
+            ctx=browser.new_context(viewport={'width':width,'height':844}); page=ctx.new_page();page.route('**/*',dispatch); errors=[];page.on('pageerror',lambda e: errors.append(str(e)))
+            page.goto('https://test.local/demo/ai-start.html')
+            page.locator('#navAuth').click();page.locator('#mRegister').click()
+            page.locator('#mRegBox input[type=tel]').fill('11122233445')
+            page.locator('#mSendSms').click()
+            page.locator('#mOtp').fill('0012');page.locator('#mRegPass').fill('TestPass12')
+            page.get_by_role('button',name='下一步 · 完善孩子信息').click()
+            page.get_by_role('heading',name='完善家长与孩子信息').wait_for()
+            page.get_by_role('button',name='下一步 · 服务需求').click()
+            check('家长真实姓名' in page.locator('#mRegMsg').inner_text(),'base required')
+            page.get_by_placeholder('请输入监护人姓名').fill('虚构测试家长')
+            page.get_by_label('您从哪里了解到我们？').select_option('social')
+            page.get_by_placeholder('请输入孩子姓名').fill('测试孩子甲')
+            page.locator('#mRegBox input[type=date]').fill('2017-01-01')
+            page.get_by_role('button',name='＋ 添加一位孩子').click()
+            page.get_by_placeholder('请输入孩子姓名').nth(1).fill('测试孩子乙')
+            page.locator('#mRegBox input[type=date]').nth(1).fill('2019-05-20')
+            page.get_by_role('button',name='下一步 · 服务需求').click()
+            page.get_by_role('heading',name='家庭教育服务需求').wait_for()
+            check(page.locator('#mRegBox .reg-steps span').count()==3,'three steps')
+            page.get_by_role('button',name='完成注册').click()
+            check('请选择想了解的活动' in page.locator('#mRegMsg').inner_text(),'required interests')
+            page.get_by_role('checkbox',name='社会实践活动').check()
+            page.get_by_role('checkbox',name='家庭教育活动').check()
+            page.get_by_role('checkbox',name='暂时没有需求').check()
+            check(not page.get_by_role('checkbox',name='社会实践活动').is_checked(),'none exclusive')
+            page.get_by_role('checkbox',name='社会实践活动').check()
+            page.get_by_role('checkbox',name='家庭教育活动').check()
+            check(not page.get_by_role('checkbox',name='暂时没有需求').is_checked(),'mutual exclusive')
+            page.get_by_role('button',name='完成注册').click()
+            check('工作人员联系' in page.locator('#mRegMsg').inner_text(),'required contact')
+            page.get_by_label('是否愿意就心理咨询服务接受联系？').select_option('no')
+            page.get_by_role('button',name='完成注册').click()
+            check('希望了解的主题' in page.locator('#mRegMsg').inner_text(),'required topic')
+            page.get_by_label('希望了解的主题').select_option('communication')
+            page.get_by_role('button',name='完成注册').click()
+            check('偏好的服务方式' in page.locator('#mRegMsg').inner_text(),'required format')
+            page.get_by_label('偏好的服务方式').select_option('article')
+            page.get_by_role('button',name='完成注册').click()
+            check('监护人' in page.locator('#mRegMsg').inner_text(),'required confirmation')
+            page.get_by_role('checkbox',name='确认我是孩子的监护人并同意建档资料使用').check()
+            page.get_by_role('button',name='上一步').click()
+            check(page.get_by_placeholder('请输入孩子姓名').nth(1).input_value()=='测试孩子乙','child persisted back')
+            page.get_by_role('button',name='下一步 · 服务需求').click()
+            check(page.get_by_label('希望了解的主题').input_value()=='communication','selection persisted back')
+            check(page.evaluate('document.documentElement.scrollWidth <= innerWidth+1'),'page horizontal overflow')
+            check(page.locator('#authModal').evaluate('(e)=>e.scrollWidth <= e.clientWidth+2'),'modal horizontal overflow')
+            page.screenshot(path=str(p/f'needs-{width}.png'),full_page=False)
+            page.get_by_role('button',name='完成注册').click()
+            page.wait_for_url('**/demo/member/start.html?revision=3',timeout=15000)
+            data=page.evaluate("JSON.parse(localStorage.getItem('md-dec25-demo-v1'))")
+            f=next(x for x in data['families'] if x.get('parentName')=='虚构测试家长')
+            check(len(f['children'])==2,'two children saved')
+            check(f['source']=='social' and f['interests']==['social','family'] and f['psychologyInterest'] is False and f['supportTopic']=='communication' and f['supportFormat']=='article','all fields saved exact')
+            check(not errors,errors)
+            print('PASS',width,'actual demo API, 2 children, all four answers, required rejected, selection preserved and no overflow',flush=True)
+            ctx.close()
+           browser.close()
+          PY_SCRIPT_registration
+
+          python3 restore_registration.py live.orig.js live.js
+          python3 restore_registration.py demo.orig.js demo.js
+          python3 restore_family.py live-family.orig.html live-family.html
+          python3 restore_family.py demo-family.orig.html demo-family.html
+          python3 verify_embedded.py
+          node --check live.js
+          node --check demo.js
+          node --check live-family-embed.js
+          node --check demo-family-embed.js
+          python3 -m pip install --break-system-packages playwright==1.51.0
+          command -v google-chrome || command -v chromium || python3 -m playwright install chromium --with-deps
+          python3 test_registration.py
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Publish verified registration surfaces and validate public bytes
+        run: |
+          set -euo pipefail
+          deploy(){
+            local file=/tmp/meide-intake/$1 target=$2; shift 2
+            timeout 90 npx --no-install tcb hosting deploy "$file" "$target" -e "$TCB_ENV_ID"
+            curl -fsSL --max-time 25 "$ORIGIN/$target?check=$GITHUB_RUN_ID" -o /tmp/meide-intake/verify
+            cmp "$file" /tmp/meide-intake/verify
+            local routes=(); for route in "$@"; do routes+=("$SITE$route"); done
+            timeout 60 npx --no-install tcb gateway cache purge "${routes[@]}" -d wuhanmeide.com -e "$TCB_ENV_ID" -t url -y -w --json || true
+            for i in $(seq 1 8); do
+              ok=1; for url in "${routes[@]}"; do curl -fsSL --max-time 20 "$url" -o /tmp/meide-intake/public && cmp -s "$file" /tmp/meide-intake/public || ok=0; done
+              if [ "$ok" = 1 ]; then echo "PASS published $target"; return 0; fi
+              sleep 4
+            done
+            return 1
+          }
+          deploy demo.js demo/portal-single-v3.js /demo/portal-single-v3.js
+          deploy demo-family.html demo/member/start.html /demo/member/start.html
+          deploy live.js domain-main-v2/portal-parent-20261225.js /v2/portal-parent-20261225.js /portal-parent-20261225.js
+          deploy live-family.html domain-main-v2/member/index.html /v2/member/ /member/
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$SITE/public-api/children?page=1&pageSize=1")" = 401
