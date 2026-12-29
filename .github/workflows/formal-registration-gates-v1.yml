@@ -1,0 +1,96 @@
+name: Verify and release formal registration closed-state and existing activation wait
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/formal-registration-gates-v1.yml']
+permissions:
+  contents: read
+jobs:
+  verify-and-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 13
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: synthetic
+          POSTGRES_DB: meide_disposable
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      ORIGIN: https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com
+      SITE: https://wuhanmeide.com
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Isolated candidate SQL test (never production connection)
+        run: |
+          set -euo pipefail
+          PGPASSWORD=synthetic psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d meide_disposable -f cloudbase/tests/formal-volunteer-registration-v1.sql
+      - name: Patch actual current formal static source and verify offline before release
+        run: |
+          set -euo pipefail
+          d=/tmp/formal-gates; mkdir -p "$d/base/"{volunteer,member-admin} "$d/test/"{volunteer,member-admin}
+          for f in portal-parent-20261225.js volunteer/index.html member-admin/index.html; do curl -fsSL --max-time 30 "$ORIGIN/domain-main-v2/$f?source=$GITHUB_RUN_ID" -o "$d/base/$f"; done
+          cp -a "$d/base/." "$d/test/"
+          python3 cloudbase/member/patch-formal-parent-activation-v1.py "$d/base/portal-parent-20261225.js" "$d/test/portal-parent-20261225.js"
+          python3 cloudbase/member/patch-formal-volunteer-ui-v1.py "$d/test"
+          node --check "$d/test/portal-parent-20261225.js"
+          python3 - <<'PY'
+          import pathlib,re,subprocess
+          d=pathlib.Path('/tmp/formal-gates/test')
+          for p in ('volunteer/index.html','member-admin/index.html'):
+           s=(d/p).read_text();assert 'FAMILY_SMS_ENABLED = false;' in s
+           for b in re.findall(r'<script(?:\s[^>]*)?>(.*?)</script>',s,re.S):
+            if b.strip():subprocess.run(['node','--check','-'],input=b,text=True,check=True,capture_output=True)
+          assert 'fieldset disabled' in (d/'volunteer/register.html').read_text()
+          assert 'MEIDE_FORMAL_PARENT_ACTIVATION_V1' in (d/'portal-parent-20261225.js').read_text()
+          PY
+          npm install --no-save --no-package-lock playwright @cloudbase/cli@3.10.0
+          npx --no-install playwright install chromium
+          node cloudbase/tests/formal-registration-gates-browser.cjs "$d/test"
+      - name: Login existing hosting environment only; no SQL/identity/SMS configuration change
+        run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json >/dev/null 2>&1
+      - name: Guarded static publish and exact readback
+        run: |
+          set -euo pipefail
+          d=/tmp/formal-gates;cli="$PWD/node_modules/.bin/tcb"
+          for p in portal-parent-20261225.js volunteer/index.html member-admin/index.html; do
+            curl -fsSL --max-time 30 "$ORIGIN/domain-main-v2/$p?preflight=$GITHUB_RUN_ID" -o "$d/current"
+            cmp "$d/base/$p" "$d/current" || { echo 'Concurrent formal source changes; stop safely'; exit 1; }
+          done
+          test "$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "$SITE/v2/volunteer/register.html")" = 404
+          donefiles=()
+          rollback(){
+            local p;echo 'Restoring only touched static files'
+            for p in "${donefiles[@]}"; do
+              if [ "$p" = volunteer/register.html ]; then
+                printf '%s' '<!doctype html><meta charset="utf-8"><a href="/v2/volunteer/">志愿者登录</a>' > "$d/orphan.html"
+                "$cli" hosting deploy "$d/orphan.html" "domain-main-v2/$p" -e "$TCB_ENV_ID" >/dev/null 2>&1 || true
+              else "$cli" hosting deploy "$d/base/$p" "domain-main-v2/$p" -e "$TCB_ENV_ID" >/dev/null 2>&1 || true; fi
+              "$cli" gateway cache purge "$SITE/v2/$p" "$SITE/$p" -d wuhanmeide.com -e "$TCB_ENV_ID" -t url -y -w --json >/dev/null 2>&1 || true
+            done
+          }
+          trap rollback ERR
+          for p in volunteer/register.html portal-parent-20261225.js volunteer/index.html member-admin/index.html; do
+            donefiles+=("$p")
+            timeout 85 "$cli" hosting deploy "$d/test/$p" "domain-main-v2/$p" -e "$TCB_ENV_ID" >/dev/null
+            curl -fsSL --max-time 25 "$ORIGIN/domain-main-v2/$p?verify=$GITHUB_RUN_ID" -o "$d/current"
+            cmp "$d/test/$p" "$d/current"
+            routes=("$SITE/v2/$p" "$SITE/$p")
+            if [[ "$p" == *index.html ]];then routes+=("$SITE/v2/${p%index.html}" "$SITE/${p%index.html}");fi
+            "$cli" gateway cache purge "${routes[@]}" -d wuhanmeide.com -e "$TCB_ENV_ID" -t url -y -w --json >/dev/null 2>&1 || true
+            ok=0;for n in $(seq 1 6); do
+              ok=1;for u in "${routes[@]}";do curl -fsSL --max-time 20 "$u" -o "$d/current" && cmp -s "$d/test/$p" "$d/current" || ok=0;done
+              [ "$ok" = 1 ] && break;sleep 4
+            done;test "$ok" = 1;echo "Verified formal static $p"
+          done
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$SITE/public-api/children?page=1&pageSize=1")" = 401
+          trap - ERR
+          echo 'PASS closed formal registration pages and parent activation waiting UI deployed; candidate SQL only tested locally; no real SMS, no auth or DB changes.'
