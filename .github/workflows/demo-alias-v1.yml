@@ -1,0 +1,84 @@
+name: Route old demo URLs to feature-complete current demo
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/demo-alias-v1.yml']
+permissions:
+  contents: read
+concurrency:
+  group: meide-demo-alias
+  cancel-in-progress: false
+jobs:
+  redirect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      ORIGIN: https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com
+      SITE: https://wuhanmeide.com
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Verify old routes and current target features, build same-origin redirect only
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/meide-demo-alias
+          cd /tmp/meide-demo-alias
+          for spec in 'home demo/index.html demo/ai-start.html 2679717da1564881695279a5c8861e27475f771ba9e22816cda3291787a141eb' 'family demo/member/index.html demo/member/start.html 4cdc51ff9fc03fc1db5a15ba84d372a000988f5a65d2678efc7020494889d92a' 'volunteer demo/volunteer/index.html demo/volunteer/start.html 4cdc51ff9fc03fc1db5a15ba84d372a000988f5a65d2678efc7020494889d92a' 'staff demo/member-admin/index.html demo/member-admin/start.html 4cdc51ff9fc03fc1db5a15ba84d372a000988f5a65d2678efc7020494889d92a' 'staff-login demo/staff.html demo/staff-single.html 2937cf49c2f62bff30577b004b229cbea2a609752e639b6167e4e0cf479197d6'; do
+            read -r key old target sha <<< "$spec"
+            curl -fsSL --max-time 25 "$ORIGIN/$old?rev=$GITHUB_RUN_ID" -o "$key.old"
+            echo "$sha  $key.old" | sha256sum -c -
+            curl -fsSL --max-time 25 "$ORIGIN/$target?rev=$GITHUB_RUN_ID" -o "$key.target"
+            if [ "$key" = home ]; then grep -q 'portal-single-v3.js' "$key.target"; elif [ "$key" = staff-login ]; then grep -q 'staff-single.js' "$key.target"; else grep -q 'report_batch\|reportBatch\|growthExperiences' "$key.target"; fi
+            python3 - "$key" "$target" <<'PY'
+          import pathlib,sys,json
+          key,target=sys.argv[1:]
+          assert target.startswith('demo/') and '..' not in target
+          url='/'+target
+          page='<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>美德少年 · 演示系统</title><script>const dest=new URL('+json.dumps(url)+',location.origin);dest.search=location.search;dest.hash=location.hash;location.replace(dest.href);</script></head><body><p>正在进入新版演示系统。</p><a href="'+url+'">进入演示系统</a></body></html>'
+          pathlib.Path(key+'.html').write_text(page)
+          PY
+          done
+          # The canonical mock database remains unchanged and the mandatory form is live.
+          curl -fsSL --max-time 25 "$ORIGIN/demo/portal-single-v3.js?rev=$GITHUB_RUN_ID" -o current.js
+          grep -q 'regValidateNeeds' current.js
+          curl -fsSL --max-time 25 "$ORIGIN/demo/demo-api-single-v3.js?rev=$GITHUB_RUN_ID" -o api.js
+          grep -q 'md-dec25-demo-v1' api.js
+          node - <<'JS'
+          const fs=require('fs'),vm=require('vm');
+          for(const [f,target] of [['home','/demo/ai-start.html'],['family','/demo/member/start.html'],['volunteer','/demo/volunteer/start.html'],['staff','/demo/member-admin/start.html'],['staff-login','/demo/staff-single.html']]){
+            const code=fs.readFileSync(f+'.html','utf8').match(/<script>(.*?)<\/script>/s)[1];
+            let result;
+            vm.runInNewContext(code,{URL,location:{origin:'https://wuhanmeide.com',search:'?join=1&method=password',hash:'#checkin=MD-0123456789ABCDEF0123456789ABCDEF',replace:v=>result=v}});
+            if(result!=='https://wuhanmeide.com'+target+'?join=1&method=password#checkin=MD-0123456789ABCDEF0123456789ABCDEF')throw Error(result);
+            console.log('PASS',f,target);
+          }
+          JS
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Deploy alias pages only and verify origin and public paths
+        run: |
+          set -euo pipefail
+          deploy(){
+            local key=$1 target=$2; shift 2
+            local f=/tmp/meide-demo-alias/$key.html
+            timeout 90 npx --no-install tcb hosting deploy "$f" "$target" -e "$TCB_ENV_ID"
+            curl -fsSL --max-time 25 "$ORIGIN/$target?check=$GITHUB_RUN_ID" -o /tmp/meide-demo-alias/verify
+            cmp "$f" /tmp/meide-demo-alias/verify
+            local routes=();for route in "$@"; do routes+=("$SITE$route");done
+            timeout 60 npx --no-install tcb gateway cache purge "${routes[@]}" -d wuhanmeide.com -e "$TCB_ENV_ID" -t url -y -w --json || true
+            for i in $(seq 1 8); do
+              ok=1; for url in "${routes[@]}"; do curl -fsSL --max-time 20 "$url" -o /tmp/meide-demo-alias/public && cmp -s "$f" /tmp/meide-demo-alias/public || ok=0; done
+              if [ "$ok" = 1 ]; then echo "PASS public $target";return;fi
+              sleep 4
+            done
+            return 1
+          }
+          deploy family demo/member/index.html /demo/member/ /demo/member/index.html
+          deploy volunteer demo/volunteer/index.html /demo/volunteer/ /demo/volunteer/index.html
+          deploy staff demo/member-admin/index.html /demo/member-admin/ /demo/member-admin/index.html
+          deploy staff-login demo/staff.html /demo/staff.html
+          deploy home demo/index.html /demo/ /demo/index.html
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$SITE/public-api/children?page=1&pageSize=1")" = 401
