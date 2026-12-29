@@ -1,0 +1,97 @@
+name: Verify and release volunteer homepage modal to demo and formal sites
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/volunteer-modal-v2.yml']
+permissions:
+  contents: read
+concurrency:
+  group: meide-volunteer-home-modal-v2
+  cancel-in-progress: false
+jobs:
+  verify-and-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      ORIGIN: https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com
+      SITE: https://wuhanmeide.com
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Download latest actual homepage and registration routes
+        run: |
+          set -euo pipefail
+          d=/tmp/volunteer-modal
+          mkdir -p "$d/base/"{demo,domain-main-v2}/volunteer "$d/base/demo/"{member,member-admin}
+          fetch(){ curl -fsSL --retry 2 --max-time 30 "$ORIGIN/$1?source=$GITHUB_RUN_ID" -o "$d/base/$1"; }
+          for p in demo/ai-start.html demo/volunteer/register.html domain-main-v2/index.html domain-main-v2/volunteer/register.html demo/demo-api-single-v3.js demo/volunteer/start.html demo/member/start.html demo/member-admin/start.html demo/config.js domain-main-v2/config.js domain-main-v2/portal-parent-20261225.js;do fetch "$p";done
+          grep -q MEIDE_FORMAL_PARENT_ACTIVATION_V1 "$d/base/domain-main-v2/portal-parent-20261225.js"
+          grep -q MEIDE_DEMO_VOLUNTEER_REG_V1 "$d/base/demo/demo-api-single-v3.js"
+          python3 - <<'PY'
+          import pathlib,re,urllib.parse,os,subprocess
+          root=pathlib.Path('/tmp/volunteer-modal/base')
+          for base,home in [('demo','ai-start.html'),('domain-main-v2','index.html')]:
+           s=(root/base/home).read_text()
+           urls=re.findall(r'<script[^>]+src=["\']([^"\']+)',s)+re.findall(r'<link[^>]+href=["\']([^"\']+)',s)
+           for u in urls:
+            p=urllib.parse.urlsplit(u).path
+            if urllib.parse.urlsplit(u).netloc or not p.endswith(('.js','.css')) or '..' in p:continue
+            path=(root/p.lstrip('/')) if p.startswith('/') else root/base/p
+            if path.exists():continue
+            path.parent.mkdir(parents=True,exist_ok=True)
+            subprocess.run(['curl','-fsSL','--max-time','25',os.environ['ORIGIN']+'/'+str(path.relative_to(root)), '-o',str(path)],check=False)
+          PY
+          cp -a "$d/base" "$d/test"
+          python3 cloudbase/member/patch-volunteer-modal-v2.py "$d/test"
+          node --check cloudbase/member/volunteer-registration-modal-v2.js
+          for p in demo/demo-api-single-v3.js domain-main-v2/portal-parent-20261225.js demo/member/start.html demo/member-admin/start.html demo/volunteer/start.html;do cmp "$d/base/$p" "$d/test/$p";done
+      - name: Test real Chromium modal on four widths and full demo role approval chain
+        run: |
+          set -euo pipefail
+          npm install --no-save --no-package-lock playwright @cloudbase/cli@3.10.0
+          npx --no-install playwright install chromium
+          node cloudbase/tests/volunteer-modal-v2-browser.cjs /tmp/volunteer-modal/test
+          node cloudbase/tests/member-photo-classification-browser.cjs /tmp/volunteer-modal/test
+      - name: Authenticate existing hosting only after test
+        run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json >/dev/null 2>&1
+      - name: Guarded four-file static release and public byte readback
+        run: |
+          set -euo pipefail
+          d=/tmp/volunteer-modal;cli="$PWD/node_modules/.bin/tcb"
+          files=(demo/ai-start.html domain-main-v2/index.html demo/volunteer/register.html domain-main-v2/volunteer/register.html)
+          for p in "${files[@]}";do
+            curl -fsSL --max-time 30 "$ORIGIN/$p?preflight=$GITHUB_RUN_ID" -o "$d/current"
+            cmp "$d/base/$p" "$d/current" || { echo 'Homepage/registration modified concurrently; stop';exit 1; }
+          done
+          declare -a donepaths=()
+          routes(){
+            case "$1" in
+               demo/ai-start.html) urls=("$SITE/demo/ai-start.html");;
+               domain-main-v2/index.html) urls=("$SITE/" "$SITE/index.html" "$SITE/v2/" "$SITE/v2/index.html");;
+               domain-main-v2/volunteer/register.html) urls=("$SITE/v2/volunteer/register.html" "$SITE/volunteer/register.html");;
+               *) urls=("$SITE/$1");;
+            esac
+          }
+          rollback(){ local p;set +e;echo 'Restoring previous touched files';for p in "${donepaths[@]}";do "$cli" hosting deploy "$d/base/$p" "$p" -e "$TCB_ENV_ID" >/dev/null 2>&1;routes "$p"; "$cli" gateway cache purge "${urls[@]}" -d wuhanmeide.com -e "$TCB_ENV_ID" -t url -y -w --json >/dev/null 2>&1;done; }
+          trap rollback ERR
+          for p in "${files[@]}";do
+            donepaths+=("$p")
+            timeout 90 "$cli" hosting deploy "$d/test/$p" "$p" -e "$TCB_ENV_ID" >/dev/null
+            curl -fsSL --max-time 25 "$ORIGIN/$p?verify=$GITHUB_RUN_ID" -o "$d/current"
+            cmp "$d/test/$p" "$d/current"
+            routes "$p"
+            "$cli" gateway cache purge "${urls[@]}" -d wuhanmeide.com -e "$TCB_ENV_ID" -t url -y -w --json >/dev/null 2>&1 || true
+            ok=0;for n in $(seq 1 6);do
+              ok=1;for u in "${urls[@]}";do curl -fsSL --max-time 20 "$u" -o "$d/current" && cmp -s "$d/test/$p" "$d/current" || ok=0;done
+              [ "$ok" = 1 ] && break;sleep 4
+            done;test "$ok" = 1;echo "Verified current public routes $p"
+          done
+          for p in demo/demo-api-single-v3.js domain-main-v2/portal-parent-20261225.js demo/member-admin/start.html demo/volunteer/start.html;do curl -fsSL --max-time 25 "$ORIGIN/$p?after=$GITHUB_RUN_ID" -o "$d/current";cmp "$d/base/$p" "$d/current";done
+          trap - ERR
+          echo 'PASS homepage modal deployed in both sites; direct URL compatibility; existing family auth, demo API, staff and volunteer portals unchanged; no real SMS or DB writes.'
