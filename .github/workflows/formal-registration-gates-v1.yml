@@ -94,3 +94,5 @@ jobs:
           test "$(curl -sS -o /dev/null -w '%{http_code}' "$SITE/public-api/children?page=1&pageSize=1")" = 401
           trap - ERR
           echo 'PASS closed formal registration pages and parent activation waiting UI deployed; candidate SQL only tested locally; no real SMS, no auth or DB changes.'
+
+# Re-test exact authentication anchors after unrelated marker preflight rejected current source.
