@@ -1,0 +1,66 @@
+name: Align public homepage and FAQ point terminology
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/social-practice-points-public-v1.yml']
+permissions:
+  contents: read
+concurrency:
+  group: meide-social-practice-point-labels
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      ORIGIN: https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com
+      SITE: https://wuhanmeide.com
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Verify latest homepage scripts and patch only existing wording
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/point-home
+          for spec in 'live domain-main-v2/portal-parent-20261225.js 4' 'demo demo/portal-single-v3.js 4' 'live-chat domain-main-v2/yaya-chat.js 1' 'demo-chat demo/yaya-chat-demo-v2.js 1'; do
+            read -r name target count <<< "$spec"
+            curl -fsSL --max-time 25 "$ORIGIN/$target?run=$GITHUB_RUN_ID" -o "/tmp/point-home/$name.orig"
+            python3 - "$name" "$count" <<'PY'
+          import pathlib,sys
+          p=pathlib.Path('/tmp/point-home');name=sys.argv[1];n=int(sys.argv[2]);s=(p/(name+'.orig')).read_text()
+          assert s.count('公益积分')==n
+          r=s.replace('公益积分','社会实践积分')
+          assert r.replace('社会实践积分','公益积分')==s
+          (p/(name+'.js')).write_text(r)
+          print('PASS wording-only',name,n)
+          PY
+            node --check "/tmp/point-home/$name.js"
+          done
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Publish static wording only, preserving FAQ logic and all existing functionality
+        run: |
+          set -euo pipefail
+          deploy(){
+            local name="$1" target="$2"; shift 2
+            local file="/tmp/point-home/$name.js"
+            timeout 85 npx --no-install tcb hosting deploy "$file" "$target" -e "$TCB_ENV_ID"
+            curl -fsSL --max-time 25 "$ORIGIN/$target?check=$GITHUB_RUN_ID" -o /tmp/point-home/verify
+            cmp "$file" /tmp/point-home/verify
+            local routes=(); for p in "$@"; do routes+=("$SITE$p"); done
+            timeout 60 npx --no-install tcb gateway cache purge "${routes[@]}" -d wuhanmeide.com -e "$TCB_ENV_ID" -t url -y -w --json || true
+            for i in $(seq 1 6); do
+              ok=1; for u in "${routes[@]}"; do curl -fsSL --max-time 20 "$u" -o /tmp/point-home/public && cmp -s "$file" /tmp/point-home/public || ok=0; done
+              if [ "$ok" = 1 ]; then echo "Verified $name"; return 0; fi
+              sleep 4
+            done
+            return 1
+          }
+          deploy demo demo/portal-single-v3.js /demo/portal-single-v3.js
+          deploy live domain-main-v2/portal-parent-20261225.js /v2/portal-parent-20261225.js /portal-parent-20261225.js
+          deploy demo-chat demo/yaya-chat-demo-v2.js /demo/yaya-chat-demo-v2.js
+          deploy live-chat domain-main-v2/yaya-chat.js /yaya-chat.js
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$SITE/public-api/children?page=1&pageSize=1")" = 401
