@@ -94,3 +94,5 @@ jobs:
           cmp "$d/formal.before" "$d/formal.after"
           trap - ERR
           echo 'PASS: demo-only four static files verified byte-for-byte; three formal role pages unchanged. No database, auth, paid model or SMS operation.'
+
+# Retry after browser found missing pending-status message translation; no release was performed in previous run.
