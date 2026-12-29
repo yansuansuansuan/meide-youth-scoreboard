@@ -1,0 +1,61 @@
+name: Publish social practice point labels only
+on:
+  push:
+    branches: [dot/dec25-domain-demo]
+    paths: ['.github/workflows/social-practice-points-labels-v1.yml']
+permissions:
+  contents: read
+concurrency:
+  group: meide-social-practice-point-labels
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TCB_ENV_ID: meidewangzhan-d9gwzs9s17998d080
+      TCB_API_KEY: ${{ secrets.TCB_API_KEY }}
+      ORIGIN: https://meidewangzhan-d9gwzs9s17998d080-1524367078.tcloudbaseapp.com
+      SITE: https://wuhanmeide.com
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '20'
+      - name: Patch latest six role pages and verify every change is reversible text only
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/points
+          for kind in live demo; do
+            for part in member member-admin volunteer; do
+              if [ "$kind" = live ]; then target="domain-main-v2/$part/index.html"; else target="demo/$part/start.html"; fi
+              curl -fsSL --max-time 30 "$ORIGIN/$target?run=$GITHUB_RUN_ID" -o "/tmp/points/$kind-$part.orig"
+              python3 cloudbase/member/patch-social-practice-points-labels-v1.py "/tmp/points/$kind-$part.orig" "/tmp/points/$kind-$part.html"
+            done
+          done
+      - run: npm install --no-save --no-package-lock @cloudbase/cli@3.10.0
+      - run: npx --no-install tcb login --cloudbase-api-key "$TCB_API_KEY" -e "$TCB_ENV_ID" --json
+      - name: Publish only verified HTML, never alter points, service hours, database or API
+        run: |
+          set -euo pipefail
+          deploy(){
+            local file="$1" target="$2" public="$3" alias="${4:-}"
+            timeout 85 npx --no-install tcb hosting deploy "$file" "$target" -e "$TCB_ENV_ID"
+            curl -fsSL --max-time 25 "$ORIGIN/$target?check=$GITHUB_RUN_ID" -o /tmp/points/verified
+            cmp "$file" /tmp/points/verified
+            routes=("$SITE$public"); [ -z "$alias" ] || routes+=("$SITE$alias")
+            timeout 60 npx --no-install tcb gateway cache purge "${routes[@]}" -d wuhanmeide.com -e "$TCB_ENV_ID" -t url -y -w --json || true
+            for i in $(seq 1 6); do
+              ok=1; for u in "${routes[@]}"; do curl -fsSL --max-time 20 "$u" -o /tmp/points/public && cmp -s "$file" /tmp/points/public || ok=0; done
+              if [ "$ok" = 1 ]; then echo "Verified $public"; return 0; fi
+              sleep 4
+            done
+            return 1
+          }
+          for part in member member-admin volunteer; do
+            deploy "/tmp/points/demo-$part.html" "demo/$part/start.html" "/demo/$part/start.html"
+            deploy "/tmp/points/live-$part.html" "domain-main-v2/$part/index.html" "/v2/$part/index.html" "/v2/$part/"
+          done
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$SITE/public-api/children?page=1&pageSize=1")" = 401
